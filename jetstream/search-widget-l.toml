@@ -2,7 +2,7 @@
 
 segments = [
     "pre_enrollment_low_sap_searchers", "pre_enrollment_high_sap_searchers", "pre_enrollment_non_sap_searchers",
-    "new_profiles", "established_profiles", "tier1_countries"
+    "new_profiles", "established_profiles"
 ]
 
 [metrics]
@@ -463,20 +463,13 @@ data_source = "pre_enrollment_activity"
 friendly_name = "New profiles"
 description = "Profiles less than 28 days old on enrollment day (days since first_seen_date)."
 select_expression = "COALESCE(MIN(profile_age_days) < 28, FALSE)"
-data_source = "enrollment_day_baseline"
+data_source = "enrollment_day_profile_age"
 
 [segments.established_profiles]
 friendly_name = "Established profiles"
 description = "Profiles 28 or more days old on enrollment day (days since first_seen_date)."
 select_expression = "COALESCE(MIN(profile_age_days) >= 28, FALSE)"
-data_source = "enrollment_day_baseline"
-
-[segments.tier1_countries]
-friendly_name = "Tier 1 countries"
-description = "Clients in US, DE, FR, CA or GB on enrollment day (baseline_clients_daily country)."
-# a profile group can have several client rows on enrollment day; it counts if any of them is in a tier 1 country
-select_expression = "COALESCE(LOGICAL_OR(country IN ('US', 'DE', 'FR', 'CA', 'GB')), FALSE)"
-data_source = "enrollment_day_baseline"
+data_source = "enrollment_day_profile_age"
 
 
 [segments.data_sources.pre_enrollment_activity]
@@ -511,7 +504,7 @@ window_start = -28
 window_end = -1
 
 
-[segments.data_sources.enrollment_day_baseline]
+[segments.data_sources.enrollment_day_profile_age]
 from_expression = """(
     SELECT
       -- desktop enrollments are keyed on the legacy client id
@@ -519,12 +512,11 @@ from_expression = """(
       -- experiment is randomized on group_id, so Jetstream joins on this
       profile_group_id,
       submission_date,
-      DATE_DIFF(submission_date, first_seen_date, DAY) AS profile_age_days,
-      country
+      DATE_DIFF(submission_date, first_seen_date, DAY) AS profile_age_days
     FROM
       `mozdata.firefox_desktop.baseline_clients_daily`
 )"""
-# Enrollment day only, so profile age and country are measured as of enrollment.
+# Enrollment day only, so profile age is measured as of enrollment.
 # New profiles may have no rows before enrollment, so a pre-enrollment window would drop them.
 window_start = 0
 window_end = 0
