@@ -78,9 +78,10 @@ description = "Number of searches through Firefox's Search Access Points (Glean 
 category = "search"
 
 [metrics.sap_search_count.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.sap_search_count.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
-drop_highest = 0.005
 
 [metrics.sap_searches_per_searcher]
 depends_on = ["sap_search_count", "sap_clients"]
@@ -116,9 +117,10 @@ description = "SERP impressions carrying a partner code, follow-on included (Gle
 category = "search"
 
 [metrics.serp_tagged.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_tagged.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
-drop_highest = 0.005
 
 [metrics.serp_tagged_follow_on]
 select_expression = "COALESCE(SUM(serp_follow_on_searches_tagged_count), 0)"
@@ -128,9 +130,10 @@ description = "Tagged SERP impressions reached by refining a search from the res
 category = "search"
 
 [metrics.serp_tagged_follow_on.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_tagged_follow_on.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
-drop_highest = 0.005
 
 [metrics.serp_organic]
 select_expression = "COALESCE(SUM(serp_searches_organic_count), 0)"
@@ -138,9 +141,10 @@ data_source = "search_clients_daily_glean"
 friendly_name = "Organic searches"
 description = "SERP impressions with no partner code (Glean SERP events)."
 category = "search"
-drop_highest = 0.005
 
 [metrics.serp_organic.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_organic.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 
@@ -152,9 +156,10 @@ description = "Tagged SERP impressions with at least one ad visible (Glean SERP 
 category = "search"
 
 [metrics.serp_searches_with_ads_tagged.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_searches_with_ads_tagged.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
-drop_highest = 0.005
 
 [metrics.serp_ads_visible]
 select_expression = "COALESCE(SUM(serp_ads_visible_sum), 0)"
@@ -164,9 +169,10 @@ description = "Number of ads visible to the client on SERP impressions, tagged a
 category = "search"
 
 [metrics.serp_ads_visible.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_ads_visible.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
-drop_highest = 0.005
 
 [metrics.serp_ad_clicks_tagged]
 select_expression = "COALESCE(SUM(serp_ad_clicks_tagged_sum), 0)"
@@ -176,9 +182,10 @@ description = "Ad clicks on tagged SERP impressions only; organic SERP ad clicks
 category = "search"
 
 [metrics.serp_ad_clicks_tagged.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_ad_clicks_tagged.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
-drop_highest = 0.005
 
 
 
