@@ -1,9 +1,9 @@
 [experiment]
-end_date = "2026-11-17"
+end_date = "2026-11-24"
 
 segments = [
     "pre_enrollment_low_sap_searchers", "pre_enrollment_high_sap_searchers", "pre_enrollment_non_sap_searchers",
-    "new_profiles", "established_profiles"
+    "new_profiles", "established_profiles", "tier1_countries"
 ]
 
 [metrics]
@@ -75,6 +75,8 @@ description = "Number of searches through Firefox's Search Access Points (Glean 
 category = "search"
 
 [metrics.sap_search_count.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.sap_search_count.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 
@@ -112,6 +114,8 @@ description = "SERP impressions carrying a partner code, follow-on included (Gle
 category = "search"
 
 [metrics.serp_tagged.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_tagged.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 
@@ -123,6 +127,8 @@ description = "Tagged SERP impressions reached by refining a search from the res
 category = "search"
 
 [metrics.serp_tagged_follow_on.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_tagged_follow_on.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 
@@ -134,6 +140,8 @@ description = "SERP impressions with no partner code (Glean SERP events)."
 category = "search"
 
 [metrics.serp_organic.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_organic.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 
@@ -145,6 +153,8 @@ description = "Tagged SERP impressions with at least one ad visible (Glean SERP 
 category = "search"
 
 [metrics.serp_searches_with_ads_tagged.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_searches_with_ads_tagged.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 
@@ -156,6 +166,8 @@ description = "Number of ads visible to the client on SERP impressions, tagged a
 category = "search"
 
 [metrics.serp_ads_visible.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_ads_visible.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 
@@ -167,6 +179,8 @@ description = "Ad clicks on tagged SERP impressions only; organic SERP ad clicks
 category = "search"
 
 [metrics.serp_ad_clicks_tagged.statistics.linear_model_mean]
+drop_highest = 0.01
+
 [metrics.serp_ad_clicks_tagged.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 
@@ -419,13 +433,20 @@ data_source = "pre_enrollment_activity"
 friendly_name = "New profiles"
 description = "Profiles less than 28 days old on enrollment day (days since first_seen_date)."
 select_expression = "COALESCE(MIN(profile_age_days) < 28, FALSE)"
-data_source = "enrollment_day_profile_age"
+data_source = "enrollment_day_baseline"
 
 [segments.established_profiles]
 friendly_name = "Established profiles"
 description = "Profiles 28 or more days old on enrollment day (days since first_seen_date)."
 select_expression = "COALESCE(MIN(profile_age_days) >= 28, FALSE)"
-data_source = "enrollment_day_profile_age"
+data_source = "enrollment_day_baseline"
+
+[segments.tier1_countries]
+friendly_name = "Tier 1 countries"
+description = "Clients in US, DE, FR, CA or GB on enrollment day (baseline_clients_daily country)."
+# a profile group can have several client rows on enrollment day; it counts if any of them is in a tier 1 country
+select_expression = "COALESCE(LOGICAL_OR(country IN ('US', 'DE', 'FR', 'CA', 'GB')), FALSE)"
+data_source = "enrollment_day_baseline"
 
 
 [segments.data_sources.pre_enrollment_activity]
@@ -460,7 +481,7 @@ window_start = -28
 window_end = -1
 
 
-[segments.data_sources.enrollment_day_profile_age]
+[segments.data_sources.enrollment_day_baseline]
 from_expression = """(
     SELECT
       -- desktop enrollments are keyed on the legacy client id
@@ -468,11 +489,12 @@ from_expression = """(
       -- experiment is randomized on group_id, so Jetstream joins on this
       profile_group_id,
       submission_date,
-      DATE_DIFF(submission_date, first_seen_date, DAY) AS profile_age_days
+      DATE_DIFF(submission_date, first_seen_date, DAY) AS profile_age_days,
+      country
     FROM
       `mozdata.firefox_desktop.baseline_clients_daily`
 )"""
-# Enrollment day only, so profile age is measured as of enrollment.
+# Enrollment day only, so profile age and country are measured as of enrollment.
 # New profiles may have no rows before enrollment, so a pre-enrollment window would drop them.
 window_start = 0
 window_end = 0
