@@ -1,5 +1,4 @@
 [experiment]
-end_date = "2026-10-27"
 
 segments = [
     "pre_enrollment_low_sap_searchers", "pre_enrollment_high_sap_searchers", "pre_enrollment_non_sap_searchers",
