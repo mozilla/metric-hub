@@ -1,4 +1,5 @@
 [experiment]
+end_date = "2026-10-27"
 
 segments = [
     "pre_enrollment_low_sap_searchers", "pre_enrollment_high_sap_searchers", "pre_enrollment_non_sap_searchers",
@@ -516,10 +517,6 @@ from_expression = """(
 # Days relative to enrollment: the 28 days before enrollment day.
 window_start = -28
 window_end = -1
-# Enrollment day only, so profile age and country are measured as of enrollment.
-# New profiles may have no rows before enrollment, so a pre-enrollment window would drop them.
-window_start = 0
-window_end = 0
 
 
 [segments.data_sources.enrollment_day_baseline]
@@ -535,4 +532,7 @@ from_expression = """(
     FROM
       `mozdata.firefox_desktop.baseline_clients_daily`
 )"""
+# Enrollment day only, so profile age and country are measured as of enrollment.
+window_start = 0
+window_end = 0
 
