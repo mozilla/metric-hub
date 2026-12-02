@@ -1,8 +1,16 @@
-# Custom Jetstream configuration for error-pages-experiment-search-cta-dnsnotfound
+# Custom Jetstream configuration for error-pages-experiment-search-cta-dnsnotfound-v2
 # (one-click search CTA on the online dnsNotFound error page; rollout + holdback, 1:1).
 #
-# STATUS: DRAFT, 2026-11-16. The experiment is not in Experimenter yet; revisit the
-# exposure window (below) once the enrollment period is final.
+# EXPERIMENT (Experimenter, checked 2026-12-02):
+#   Release, Fx 157+, en-US/en-GB/en-CA; members of the search-and-suggest-holdback-h2-2026
+#   holdback are excluded. 20% of the netErrorSearchCTA namespace (buckets 2000-4000),
+#   split 1:1: control (enabled=false) vs treatment-a (enabled=true). Everyone else gets
+#   the CTA from the companion rollout error-pages-rollout-search-cta-for-dnsnotfound-v2;
+#   the experiment's control branch overrides that rollout, so control is the holdback.
+#   Started 2026-11-23; enrollment paused 2026-11-30 (8 enrollment days, inclusive;
+#   Jetstream also includes 2026-12-01, see TIMING below).
+#   Replaces the original slug error-pages-experiment-search-cta-dnsnotfound, which
+#   ran only 2026-11-20 to 2026-11-23 and gets Jetstream's default analysis.
 #
 # What this config adds on top of the Desktop defaults:
 #   1. A primary search metric that can see the CTA's own searches (search_count cannot).
@@ -71,11 +79,18 @@
 # TIMING (window_start / window_end)
 #   Jetstream counts a client as exposed if the event happens on or after their
 #   enrollment day and on or before (FIRST enrollment date of the experiment +
-#   window_end) -- one fixed cut-off for everyone, not per client. Metric windows stay
-#   anchored to each client's enrollment date. window_end = 20 assumes an enrollment
-#   period of up to 14 days, so the last clients to enroll still get a full week to
-#   hit an error page, matching the sizing's "exposed within week 1" assumption.
-#   UPDATE THIS if the enrollment period ends up different (enrollment days + 6).
+#   window_end), inclusive -- one fixed cut-off for everyone, not per client. Metric
+#   windows stay anchored to each client's enrollment date.
+#   Experimenter's enrollment ran 2026-11-23 (day 0) through 2026-11-30 (day 7), but
+#   Jetstream counts enrollments through one extra day, 2026-12-01 (day 8), to catch
+#   clients that enroll before they receive the pause (jetstream analysis.py:
+#   dates_enrollment = enrollment_period + 1).
+#   If window_end were left out, the cut-off would default to that last enrollment date
+#   (2026-12-01), so clients who enrolled late would get only a day or two to be exposed.
+#   window_end = 14 (2026-12-07) gives even the day-8 enrollees a full first week
+#   (days 8-14) to hit an error page, matching the sizing's "exposed within week 1"
+#   assumption. General rule: window_end = number of Experimenter enrollment days
+#   (inclusive) + 6.
 # ---------------------------------------------------------------------------------
 [experiment.exposure_signal]
 name = "eligible_dnsnotfound_page"
@@ -89,7 +104,7 @@ security.ui.neterror.load_aboutneterror because the feature sends no Nimbus expo
 data_source = "eligible_dnsnotfound_loads"
 select_expression = "TRUE"
 window_start = 0
-window_end = 20
+window_end = 14
 
 [data_sources.eligible_dnsnotfound_loads]
 from_expression = """(
