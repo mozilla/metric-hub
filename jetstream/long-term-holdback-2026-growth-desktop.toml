@@ -1,8 +1,28 @@
 [experiment]
-enrollment_period = 111
-end_date = "2026-05-26"
+enrollment_period = 1
 
-# sample treatment-a branch at 5% to even out branch populations (so analysis can run without errors)
+segments = [
+    "new_profile",
+    "existing_profile",
+    "jan_new",
+    "jan_existing",
+    "feb_new",
+    "feb_existing",
+    "mar_new",
+    "mar_existing",
+    "apr_new",
+    "apr_existing",
+    "may_new",
+    "may_existing",
+    "jun_new",
+    "jun_existing",
+    "jul_new",
+    "jul_existing",
+    "aug_new",
+    "aug_existing",
+    "sep_new",
+    "sep_existing",
+]
 enrollment_query = """
   SELECT
       e.profile_group_id AS analysis_id,
@@ -16,11 +36,352 @@ enrollment_query = """
       e.event_category = 'normandy'
       AND e.event_method = 'enroll'
       AND e.submission_date
-          BETWEEN '2026-01-06' AND '2026-04-27'
+          BETWEEN '2026-01-07' AND '2026-09-23'
       AND e.event_string_value = 'long-term-holdback-2026-growth-desktop'
       AND (
-        (`mozfun.map.get_key`(e.event_map_values, 'branch') = 'delivery' AND e.sample_id < 1) 
-        OR (`mozfun.map.get_key`(e.event_map_values, 'branch') = 'holdback' AND e.sample_id < 20 )
+        (`mozfun.map.get_key`(e.event_map_values, 'branch') = 'holdback'
+          AND `mozdata.udf.safe_sample_id`(e.profile_group_id) < 15)
+        OR (`mozfun.map.get_key`(e.event_map_values, 'branch') = 'delivery'
+          AND `mozdata.udf.safe_sample_id`(e.profile_group_id) < 1)
       )
   GROUP BY ALL
 """
+
+[segments.new_profile]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)"""
+friendly_name = "New profiles"
+description = """
+    Profiles created at most 7 days before enrollment, identified by a new-profile
+    or first-shutdown ping sent in the 7 days up to the enrollment date.
+"""
+
+[segments.existing_profile]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)"""
+friendly_name = "Existing profiles"
+description = """
+    Every unit not in New profiles: profiles created more than 7 days before
+    enrollment, plus new profiles that sent no new-profile or first-shutdown ping.
+"""
+
+[segments.jan_new]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-01-01' AND '2026-01-31'"""
+friendly_name = "January enrollees, new profiles"
+description = """
+    Units enrolled in January 2026 that are in New profiles.
+"""
+
+[segments.jan_existing]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-01-01' AND '2026-01-31'"""
+friendly_name = "January enrollees, existing profiles"
+description = """
+    Units enrolled in January 2026 that are in Existing profiles.
+"""
+
+[segments.feb_new]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-02-01' AND '2026-02-28'"""
+friendly_name = "February enrollees, new profiles"
+description = """
+    Units enrolled in February 2026 that are in New profiles.
+"""
+
+[segments.feb_existing]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-02-01' AND '2026-02-28'"""
+friendly_name = "February enrollees, existing profiles"
+description = """
+    Units enrolled in February 2026 that are in Existing profiles.
+"""
+
+[segments.mar_new]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-03-01' AND '2026-03-31'"""
+friendly_name = "March enrollees, new profiles"
+description = """
+    Units enrolled in March 2026 that are in New profiles.
+"""
+
+[segments.mar_existing]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-03-01' AND '2026-03-31'"""
+friendly_name = "March enrollees, existing profiles"
+description = """
+    Units enrolled in March 2026 that are in Existing profiles.
+"""
+
+[segments.apr_new]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-04-01' AND '2026-04-30'"""
+friendly_name = "April enrollees, new profiles"
+description = """
+    Units enrolled in April 2026 that are in New profiles.
+"""
+
+[segments.apr_existing]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-04-01' AND '2026-04-30'"""
+friendly_name = "April enrollees, existing profiles"
+description = """
+    Units enrolled in April 2026 that are in Existing profiles.
+"""
+
+[segments.may_new]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-05-01' AND '2026-05-31'"""
+friendly_name = "May enrollees, new profiles"
+description = """
+    Units enrolled in May 2026 that are in New profiles.
+"""
+
+[segments.may_existing]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-05-01' AND '2026-05-31'"""
+friendly_name = "May enrollees, existing profiles"
+description = """
+    Units enrolled in May 2026 that are in Existing profiles.
+"""
+
+[segments.jun_new]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-06-01' AND '2026-06-30'"""
+friendly_name = "June enrollees, new profiles"
+description = """
+    Units enrolled in June 2026 that are in New profiles.
+"""
+
+[segments.jun_existing]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-06-01' AND '2026-06-30'"""
+friendly_name = "June enrollees, existing profiles"
+description = """
+    Units enrolled in June 2026 that are in Existing profiles.
+"""
+
+[segments.jul_new]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-07-01' AND '2026-07-31'"""
+friendly_name = "July enrollees, new profiles"
+description = """
+    Units enrolled in July 2026 that are in New profiles.
+"""
+
+[segments.jul_existing]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-07-01' AND '2026-07-31'"""
+friendly_name = "July enrollees, existing profiles"
+description = """
+    Units enrolled in July 2026 that are in Existing profiles.
+"""
+
+[segments.aug_new]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-08-01' AND '2026-08-31'"""
+friendly_name = "August enrollees, new profiles"
+description = """
+    Units enrolled in August 2026 that are in New profiles.
+"""
+
+[segments.aug_existing]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-08-01' AND '2026-08-31'"""
+friendly_name = "August enrollees, existing profiles"
+description = """
+    Units enrolled in August 2026 that are in Existing profiles.
+"""
+
+[segments.sep_new]
+data_source = "first_session_pings"
+select_expression = """COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-09-01' AND '2026-09-30'"""
+friendly_name = "September enrollees, new profiles"
+description = """
+    Units enrolled in September 2026 that are in New profiles.
+"""
+
+[segments.sep_existing]
+data_source = "first_session_pings"
+select_expression = """NOT COALESCE(
+    DATE_DIFF(
+        MIN(e.enrollment_date),
+        MIN(IF(ds.submission_date <= e.enrollment_date, profile_creation_date, NULL)),
+        DAY
+    ) <= 7,
+    FALSE
+)
+AND MIN(e.enrollment_date) BETWEEN '2026-09-01' AND '2026-09-30'"""
+friendly_name = "September enrollees, existing profiles"
+description = """
+    Units enrolled in September 2026 that are in Existing profiles.
+"""
+
+[segments.data_sources.first_session_pings]
+from_expression = """(
+    SELECT
+        DATE(submission_timestamp) AS submission_date,
+        profile_group_id,
+        SAFE.DATE_FROM_UNIX_DATE(SAFE_CAST(environment.profile.creation_date AS INT64)) AS profile_creation_date,
+        normalized_os AS os
+    FROM `moz-fx-data-shared-prod.telemetry.new_profile`
+    UNION ALL
+    SELECT
+        DATE(submission_timestamp) AS submission_date,
+        profile_group_id,
+        SAFE.DATE_FROM_UNIX_DATE(SAFE_CAST(environment.profile.creation_date AS INT64)) AS profile_creation_date,
+        normalized_os AS os
+    FROM `moz-fx-data-shared-prod.telemetry.first_shutdown`
+)"""
+window_start = -7
+window_end = 365
