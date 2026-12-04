@@ -251,6 +251,21 @@ description = """
 """
 bigger_is_better = false
 
+[metrics.unenroll_glean]
+data_source = "glean_events_stream"
+select_expression = '''{{agg_any(
+    """
+        event_category = 'nimbus_events'
+        AND event_name = 'unenrollment'
+        AND JSON_VALUE(event_extra, '$.experiment') = '{experiment_slug}'
+    """
+)}}'''
+friendly_name = "Unenrollments (Glean)"
+description = """
+    Counts the number of clients with an experiment unenrollment event in Glean.
+"""
+bigger_is_better = false
+
 
 [data_sources.browser_launched_to_handle_events]
 from_expression = """(
@@ -1577,6 +1592,20 @@ description = """
     But when time permits, Data Science recommends using Week 4 Retention as more representative of long-term effects.
 """
 
+[metrics.retained_dau_glean]
+data_source = "firefox_desktop_baseline_active_users_view"
+select_expression = "COALESCE(LOGICAL_OR(is_dau), FALSE)"
+friendly_name = "Retained (DAU) in Glean"
+description = """
+    Whether the client had at least one DAU-qualifying day in the analysis window (is_dau = TRUE on any day),
+    based on Glean baseline pings.
+
+    Conventionally expressed as a percentage rate: The percentage of clients from the originating cohort that were then active in the later period.
+
+    Most typically, this is measured as Week 2 Retention in order to balance timeliness and accuracy.
+    But when time permits, Data Science recommends using Week 4 Retention as more representative of long-term effects.
+"""
+
 [metrics.active_in_last_3_days]
 select_expression = "COALESCE(MIN(days_since_desktop_active), 30) < 3"
 data_source = "firefox_desktop_baseline_active_users_view"
@@ -2357,6 +2386,8 @@ description = "Glean events_stream dataset (events ping unnested to a single row
 friendly_name = "Glean Events Stream"
 experiments_column_type = "none"
 client_id_column = "legacy_telemetry_client_id"
+glean_client_id_column = "client_id"
+legacy_client_id_column = "legacy_telemetry_client_id"
 
 [data_sources.glean_sap_events_stream]
 from_expression = """(
@@ -2385,7 +2416,7 @@ from_expression = """(
 client_id_column = "client_id"
 glean_client_id_column = "client_id"
 legacy_client_id_column = "legacy_telemetry_client_id"
-experiments_column_type = "glean"
+experiments_column_type = "native"
 default_dataset = "firefox_desktop"
 friendly_name = "Baseline Clients Daily"
 description = "Daily Aggregate of the Baseline Ping"
