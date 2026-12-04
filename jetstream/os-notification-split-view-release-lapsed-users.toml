@@ -291,4 +291,4 @@ from_expression = """(
 description = "Splitview Feature Usage and Retention using 'splitview.start'"
 friendly_name = "Splitview Feature Usage and Retention"
 client_id_column = "client_id"
-experiments_column_type = "events_stream"
+experiments_column_type = "nimbus_events"

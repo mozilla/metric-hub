@@ -220,7 +220,7 @@ class DataSource:
         "native",
         "glean",
         "events_stream",
-        "json",
+        "nimbus_events",
     )
 
     @experiments_column_type.validator
