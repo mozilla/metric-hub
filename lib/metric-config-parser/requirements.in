@@ -101,7 +101,7 @@ toml==0.10.2
     # via mozilla-metric-config-parser
 types-futures==3.3.8
     # via mozilla-metric-config-parser
-types-protobuf==7.35.1.20260906
+types-protobuf==7.35.1.20261122
     # via mozilla-metric-config-parser
 types-pytz==2026.6.0.20261031
     # via mozilla-metric-config-parser
