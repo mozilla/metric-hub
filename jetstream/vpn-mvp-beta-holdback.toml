@@ -60,7 +60,7 @@ from_expression = """(
     FROM `mozdata.firefox_desktop.events_stream`
     WHERE event_category = 'ipprotection'
 )"""
-experiments_column_type = "nimbus_events"
+experiments_column_type = "events_stream"
 friendly_name = "IP Protection (VPN) Events"
 description = "Glean events_stream filtered to event_category = 'ipprotection' (get_started, started, stopped)"
 
