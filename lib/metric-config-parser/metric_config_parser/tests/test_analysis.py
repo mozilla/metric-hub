@@ -1,6 +1,8 @@
 from pathlib import Path
 from textwrap import dedent
+from unittest.mock import patch
 
+import attr
 import pytest
 import toml
 from cattrs.errors import ClassValidationError
@@ -132,6 +134,248 @@ class TestAnalysisSpec:
         assert "client_info" in spam.data_source.client_id_column
         assert spam.data_source.experiments_column_type == "simple"
         assert taunts.data_source.experiments_column_type is None
+
+    def test_data_source_from_expression_experiment_templating(
+        self, experiments, config_collection
+    ):
+        config_str = dedent(
+            """
+            [metrics]
+            weekly = ["spam"]
+            [metrics.spam]
+            data_source = "messaging_events"
+            select_expression = "1"
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [data_sources.messaging_events]
+            from_expression = \"\"\"(
+                SELECT *
+                FROM mozdata.telemetry.messaging
+                WHERE STARTS_WITH(message_key, '{{experiment.normandy_slug}}:')
+            )\"\"\"
+            experiments_column_type = "none"
+            """
+        )
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg = spec.resolve(experiments[0], config_collection)
+        spam = next(m for m in cfg.metrics[AnalysisPeriod.WEEK] if m.metric.name == "spam").metric
+
+        from_expression = spam.data_source.from_expression
+        assert "{{" not in from_expression
+        assert "{experiment" not in from_expression
+        assert "normandy-test-slug:" in from_expression
+
+    def test_data_source_from_expression_experiment_date_helpers(
+        self, experiments, config_collection
+    ):
+        config_str = dedent(
+            """
+            [metrics]
+            weekly = ["spam"]
+            [metrics.spam]
+            data_source = "messaging_events"
+            select_expression = "1"
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [data_sources.messaging_events]
+            from_expression = "(SELECT 1 WHERE submission_date BETWEEN {{experiment.start_date_str}} AND {{experiment.last_enrollment_date_str}})"
+            experiments_column_type = "none"
+            """  # noqa:E501
+        )
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg = spec.resolve(experiments[0], config_collection)
+        spam = next(m for m in cfg.metrics[AnalysisPeriod.WEEK] if m.metric.name == "spam").metric
+
+        from_expression = spam.data_source.from_expression
+        assert "{{" not in from_expression
+        assert "2019-12-01" in from_expression
+
+    def test_data_source_from_expression_dataset_and_experiment(
+        self, experiments, config_collection
+    ):
+        config_str = dedent(
+            """
+            [metrics]
+            weekly = ["spam"]
+            [metrics.spam]
+            data_source = "messaging_events"
+            select_expression = "1"
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [data_sources.messaging_events]
+            from_expression = "mozdata.{dataset}.events WHERE e = '{{experiment.normandy_slug}}'"
+            default_dataset = "telemetry"
+            experiments_column_type = "none"
+            """
+        )
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg = spec.resolve(experiments[0], config_collection)
+        spam = next(m for m in cfg.metrics[AnalysisPeriod.WEEK] if m.metric.name == "spam").metric
+
+        data_source = spam.data_source
+        assert "{dataset}" in data_source.from_expression
+        assert "normandy-test-slug" in data_source.from_expression
+        assert (
+            data_source.from_expr_for(None)
+            == "mozdata.telemetry.events WHERE e = 'normandy-test-slug'"
+        )
+
+    def test_data_source_from_expression_literal_braces_preserved(
+        self, experiments, config_collection
+    ):
+        config_str = dedent(
+            """
+            [metrics]
+            weekly = ["spam"]
+            [metrics.spam]
+            data_source = "search_and_addons"
+            select_expression = "1"
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [data_sources.search_and_addons]
+            from_expression = "(SELECT '{{d10d0bf8-f5b5-c8b4-a8b2-2b9879e08c5d}}')"
+            experiments_column_type = "none"
+            """
+        )
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg = spec.resolve(experiments[0], config_collection)
+        spam = next(m for m in cfg.metrics[AnalysisPeriod.WEEK] if m.metric.name == "spam").metric
+
+        data_source = spam.data_source
+        assert data_source.from_expression == "(SELECT '{{d10d0bf8-f5b5-c8b4-a8b2-2b9879e08c5d}}')"
+        rendered = data_source.from_expr_for(None)
+        assert rendered == "(SELECT '{d10d0bf8-f5b5-c8b4-a8b2-2b9879e08c5d}')"
+
+    def test_data_source_from_expression_unknown_variable_raises(
+        self, experiments, config_collection
+    ):
+        config_str = dedent(
+            """
+            [metrics]
+            weekly = ["spam"]
+            [metrics.spam]
+            data_source = "messaging_events"
+            select_expression = "1"
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [data_sources.messaging_events]
+            from_expression = "(SELECT '{{experiment.normandy_slug}}' WHERE x = '{{nope}}')"
+            experiments_column_type = "none"
+            """
+        )
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        with pytest.raises(ValueError, match="nope"):
+            spec.resolve(experiments[0], config_collection)
+
+    def test_data_source_from_expression_unknown_variable_only_warns(
+        self, experiments, config_collection, caplog
+    ):
+        config_str = dedent(
+            """
+            [metrics]
+            weekly = ["spam"]
+            [metrics.spam]
+            data_source = "messaging_events"
+            select_expression = "1"
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [data_sources.messaging_events]
+            from_expression = "(SELECT '{{slug}}')"
+            experiments_column_type = "none"
+            """
+        )
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg = spec.resolve(experiments[0], config_collection)
+        spam = next(m for m in cfg.metrics[AnalysisPeriod.WEEK] if m.metric.name == "spam").metric
+
+        assert spam.data_source.from_expression == "(SELECT '{{slug}}')"
+        assert any("slug" in record.message for record in caplog.records)
+
+    def test_data_source_from_expression_in_join(self, experiments, config_collection):
+        config_str = dedent(
+            """
+            [metrics]
+            weekly = ["spam"]
+            [metrics.spam]
+            data_source = "baseline"
+            select_expression = "1"
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [data_sources.baseline]
+            from_expression = "mozdata.telemetry.baseline"
+            experiments_column_type = "none"
+
+            [data_sources.messaging_events]
+            from_expression = "(SELECT '{{experiment.normandy_slug}}')"
+            experiments_column_type = "none"
+
+            [data_sources.baseline.joins.messaging_events]
+            on_expression = "messaging_events.client_id = baseline.client_id"
+            """
+        )
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg = spec.resolve(experiments[0], config_collection)
+        spam = next(m for m in cfg.metrics[AnalysisPeriod.WEEK] if m.metric.name == "spam").metric
+
+        joined = spam.data_source.joins[0].data_source
+        assert joined.name == "messaging_events"
+        assert "normandy-test-slug" in joined.from_expression
+
+    def test_data_source_definition_not_mutated_by_resolve(self, experiments, config_collection):
+        config_str = dedent(
+            """
+            [metrics]
+            weekly = ["spam"]
+            [metrics.spam]
+            data_source = "messaging_events"
+            select_expression = "1"
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [data_sources.messaging_events]
+            from_expression = "(SELECT '{{experiment.normandy_slug}}')"
+            experiments_column_type = "none"
+            """
+        )
+        other_experiment = attr.evolve(experiments[0], normandy_slug="other-slug")
+
+        spec_a = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg_a = spec_a.resolve(experiments[0], config_collection)
+        spam_a = next(
+            m for m in cfg_a.metrics[AnalysisPeriod.WEEK] if m.metric.name == "spam"
+        ).metric
+        assert "normandy-test-slug" in spam_a.data_source.from_expression
+
+        spec_b = AnalysisSpec.from_dict(toml.loads(config_str))
+        # The unresolved definition still carries the raw Jinja template.
+        assert "{{" in spec_b.data_sources.definitions["messaging_events"].from_expression
+        cfg_b = spec_b.resolve(other_experiment, config_collection)
+        spam_b = next(
+            m for m in cfg_b.metrics[AnalysisPeriod.WEEK] if m.metric.name == "spam"
+        ).metric
+        assert "other-slug" in spam_b.data_source.from_expression
+        assert "normandy-test-slug" not in spam_b.data_source.from_expression
+
+    def test_exposure_signal_data_source_from_expression(self, experiments, config_collection):
+        config_str = dedent(
+            """
+            [experiment.exposure_signal]
+            name = "spotlight_exposure"
+            data_source = "messaging_events"
+            select_expression = "1"
+            friendly_name = "Spotlight Exposure"
+            description = "Spotlight exposure"
+            window_start = 0
+            window_end = 7
+
+            [data_sources.messaging_events]
+            from_expression = "(SELECT '{{experiment.normandy_slug}}')"
+            experiments_column_type = "none"
+            """
+        )
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg = spec.resolve(experiments[0], config_collection)
+
+        assert "normandy-test-slug" in cfg.experiment.exposure_signal.data_source.from_expression
 
     def test_definitions_override_other_metrics(self, experiments, config_collection):
         """Test that config definitions override mozanalysis definitions.
@@ -398,6 +642,124 @@ class TestAnalysisSpec:
 
         assert AnalysisBasis.EXPOSURES in metric.analysis_bases
         assert AnalysisBasis.ENROLLMENTS in metric.analysis_bases
+
+    def test_experiment_analysis_bases(self, experiments, config_collection):
+        config_str = dedent(
+            """
+            [experiment]
+            analysis_bases = ["enrollments"]
+
+            [metrics]
+            weekly = ["spam", "eggs", "test_active_hours", "active_hours"]
+
+            [metrics.spam]
+            data_source = "main"
+            select_expression = "1"
+
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [metrics.eggs]
+            data_source = "main"
+            select_expression = "2"
+            analysis_bases = ["exposures"]
+
+            [metrics.eggs.statistics.bootstrap_mean]
+
+            [metrics.test_active_hours.statistics.bootstrap_mean]
+
+            [metrics.active_hours]
+            analysis_bases = ["exposures", "enrollments"]
+
+            [metrics.active_hours.statistics.bootstrap_mean]
+            """
+        )
+
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg = spec.resolve(experiments[0], config_collection)
+        bases = {m.metric.name: m.metric.analysis_bases for m in cfg.metrics[AnalysisPeriod.WEEK]}
+
+        assert cfg.experiment.analysis_bases == [AnalysisBasis.ENROLLMENTS]
+        # inline metric without analysis_bases uses the experiment-level value
+        assert bases["spam"] == [AnalysisBasis.ENROLLMENTS]
+        # metric-level analysis_bases in the experiment config take precedence
+        assert bases["eggs"] == [AnalysisBasis.EXPOSURES]
+        # experiment-level value overrides analysis_bases from metric-hub definitions
+        assert bases["test_active_hours"] == [AnalysisBasis.ENROLLMENTS]
+        assert bases["active_hours"] == [AnalysisBasis.EXPOSURES, AnalysisBasis.ENROLLMENTS]
+
+        # the shared metric-hub definition is not mutated by the override
+        definition = config_collection.get_metric_definition(
+            "test_active_hours", experiments[0].app_name
+        )
+        assert definition.analysis_bases == [AnalysisBasis.EXPOSURES]
+
+    def test_experiment_analysis_bases_override_defaults(self, experiments, config_collection):
+        defaults_conf = dedent(
+            """
+            [metrics]
+            weekly = ["spam", "eggs"]
+
+            [metrics.spam]
+            data_source = "main"
+            select_expression = "1"
+            analysis_bases = ["exposures"]
+
+            [metrics.spam.statistics.bootstrap_mean]
+
+            [metrics.eggs]
+            data_source = "main"
+            select_expression = "2"
+            analysis_bases = ["exposures"]
+
+            [metrics.eggs.statistics.bootstrap_mean]
+            """
+        )
+        base_conf = dedent(
+            """
+            [metrics.eggs]
+            analysis_bases = ["exposures", "enrollments"]
+            """
+        )
+        override_conf = dedent(
+            """
+            [experiment]
+            analysis_bases = ["enrollments"]
+            """
+        )
+
+        defaults = AnalysisSpec.from_dict(toml.loads(defaults_conf))
+        with patch.object(
+            config_collection,
+            "get_platform_defaults",
+            lambda name: defaults if name == experiments[0].app_name else None,
+        ):
+            spec = AnalysisSpec.default_for_experiment(experiments[0], config_collection)
+        # experiment configs can be layered, e.g. a local config on top of metric-hub's
+        spec.merge(AnalysisSpec.from_dict(toml.loads(base_conf)))
+        spec.merge(AnalysisSpec.from_dict(toml.loads(override_conf)))
+        cfg = spec.resolve(experiments[0], config_collection)
+        bases = {m.metric.name: m.metric.analysis_bases for m in cfg.metrics[AnalysisPeriod.WEEK]}
+
+        # experiment-level value overrides the defaults' metric-level analysis_bases
+        assert bases["spam"] == [AnalysisBasis.ENROLLMENTS]
+        # metric-level analysis_bases from any experiment config still take precedence
+        assert bases["eggs"] == [AnalysisBasis.EXPOSURES, AnalysisBasis.ENROLLMENTS]
+        # the shared platform defaults are not modified
+        assert defaults.metrics.definitions["spam"].analysis_bases == [AnalysisBasis.EXPOSURES]
+
+    def test_experiment_analysis_bases_invalid(self):
+        config_str = dedent(
+            """
+            [experiment]
+            analysis_bases = ["not_a_basis"]
+            """
+        )
+
+        with pytest.raises(ClassValidationError):
+            AnalysisSpec.from_dict(toml.loads(config_str))
+
+        with pytest.raises(ClassValidationError):
+            AnalysisSpec.from_dict({"experiment": {"analysis_bases": []}})
 
     def test_change_metric_to_exposure(self, experiments, config_collection):
         config_str = dedent(
@@ -679,6 +1041,36 @@ class TestAnalysisSpec:
         upstream_metrics = [m.metric.name for m in metric.depends_on]
         assert "active_hours" in upstream_metrics
         assert "view_about_logins" in upstream_metrics
+
+    def test_depends_on_definition_uses_spec_statistics(self, experiments, config_collection):
+        # upstream metrics come from definitions without statistics; the statistics
+        # defined in the spec must be used regardless of the order metrics are resolved
+        config_str = dedent(
+            """
+            [metrics]
+            weekly = ["combined_metric", "active_hours", "view_about_logins"]
+
+            [metrics.combined_metric]
+            depends_on = ["active_hours", "view_about_logins"]
+
+            [metrics.combined_metric.statistics.population_ratio]
+            numerator = "active_hours"
+            denominator = "view_about_logins"
+
+            [metrics.active_hours.statistics.sum]
+
+            [metrics.view_about_logins.statistics.sum]
+            """
+        )
+
+        spec = AnalysisSpec.from_dict(toml.loads(config_str))
+        cfg = spec.resolve(experiments[0], config_collection)
+
+        metric = next(
+            m for m in cfg.metrics[AnalysisPeriod.WEEK] if m.metric.name == "combined_metric"
+        ).metric
+        upstream = {(m.metric.name, m.statistic.name) for m in metric.depends_on}
+        assert upstream == {("active_hours", "sum"), ("view_about_logins", "sum")}
 
     def test_non_existing_depends_on(self, experiments, config_collection):
         config_str = dedent(

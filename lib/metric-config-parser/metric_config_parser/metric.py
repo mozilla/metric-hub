@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Union
 
 import attr
 import jinja2
+from cattrs.gen import make_dict_structure_fn, override
 from mozilla_nimbus_schemas.jetstream import AnalysisBasis
 
 from metric_config_parser.errors import DefinitionNotFound
@@ -20,11 +21,36 @@ if TYPE_CHECKING:
     from .project import ProjectConfiguration
 
 from . import AnalysisUnit
+from .aggregation import (
+    COLUMN_AGGREGATIONS,
+    CONDITION_AGGREGATIONS,
+    DEFAULT_KEEP_NULLS,
+    KEEP_NULLS_AGGREGATIONS,
+    MAX_WITHIN_DAYS,
+    VALUE_AND_CONDITION_AGGREGATIONS,
+    Aggregation,
+    BucketedAggregation,
+    Clause,
+    ColumnReference,
+    RecencyEncoding,
+    Threshold,
+    aggregation_bucketed,
+    aggregation_select_expression,
+    is_binary,
+    is_number,
+    is_positive_int,
+    parse_column,
+    parse_condition,
+    to_enum,
+    validate_column,
+)
 from .data_source import DataSource, DataSourceReference
 from .parameter import ParameterDefinition
 from .pre_treatment import PreTreatmentReference
 from .statistic import Statistic
 from .util import converter, is_valid_slug
+
+DEFAULT_ANALYSIS_BASES = (AnalysisBasis.ENROLLMENTS, AnalysisBasis.EXPOSURES)
 
 
 class AnalysisPeriod(Enum):
@@ -156,6 +182,213 @@ class MetricDefinition:
     deprecated: bool = False
     level: MetricLevel | None = None
     analysis_units: list[AnalysisUnit] | None = None
+    aggregation: Aggregation | None = None
+    column: ColumnReference | None = None
+    where: list[Any] = attr.Factory(list)
+    within_days: int | None = None
+    threshold: Threshold | None = None
+    scale: int | float | None = None
+    keep_nulls: bool | None = None
+    encoding: RecencyEncoding | None = None
+    cumulative_window: int | None = None
+    incremental_window: int | None = None
+    repeat_windows: bool = False
+    numerator: str | None = None
+    denominator: str | None = None
+    winsorize_quantile: int | float | None = None
+    winsorize_threshold: int | float | None = None
+    # analysis_bases from platform defaults or outcomes; not configurable, these
+    # are overridden by experiment-level analysis_bases (see inherit_analysis_bases)
+    inherited_analysis_bases: list[AnalysisBasis] | None = attr.ib(default=None, init=False)
+
+    def __attrs_post_init__(self) -> None:
+        context = f"metric '{self.name}'"
+        if self.aggregation is None:
+            if (
+                self.column is not None
+                or self.where
+                or self.within_days is not None
+                or self.threshold is not None
+                or self.scale is not None
+                or self.keep_nulls is not None
+                or self.encoding is not None
+                or self.cumulative_window is not None
+                or self.incremental_window is not None
+                or self.repeat_windows is not False
+                or self.numerator is not None
+                or self.denominator is not None
+                or self.winsorize_quantile is not None
+                or self.winsorize_threshold is not None
+            ):
+                raise ValueError(
+                    f"{context}: column, where, within_days, threshold, scale, keep_nulls, "
+                    "encoding, cumulative_window, incremental_window, repeat_windows, "
+                    "numerator, denominator, winsorize_quantile and winsorize_threshold "
+                    "require aggregation"
+                )
+            return
+
+        if self.select_expression is not None:
+            raise ValueError(
+                f"{context}: declare either select_expression or aggregation, not both"
+            )
+
+        if self.aggregation == Aggregation.RATIO:
+            if (
+                self.data_source is not None
+                or self.column is not None
+                or self.where
+                or self.within_days is not None
+                or self.threshold is not None
+                or self.scale is not None
+                or self.keep_nulls is not None
+                or self.encoding is not None
+                or self.cumulative_window is not None
+                or self.incremental_window is not None
+                or self.repeat_windows is not False
+                or self.winsorize_quantile is not None
+                or self.winsorize_threshold is not None
+            ):
+                raise ValueError(
+                    f"{context}: ratio does not take data_source, column, where, within_days, "
+                    "threshold, scale, keep_nulls, encoding, cumulative_window, "
+                    "incremental_window, repeat_windows, winsorize_quantile or "
+                    "winsorize_threshold"
+                )
+            if not self.numerator or not self.denominator:
+                raise ValueError(f"{context}: ratio requires numerator and denominator")
+            if self.numerator == self.denominator:
+                raise ValueError(f"{context}: ratio numerator and denominator must differ")
+        elif self.numerator is not None or self.denominator is not None:
+            raise ValueError(f"{context}: numerator and denominator are only valid for ratio")
+        else:
+            self._validate_non_ratio_aggregation(context)
+
+        if self.cumulative_window is not None and not is_positive_int(self.cumulative_window):
+            raise ValueError(f"{context}: cumulative_window must be a positive integer")
+        if self.incremental_window is not None and not is_positive_int(self.incremental_window):
+            raise ValueError(f"{context}: incremental_window must be a positive integer")
+        if not isinstance(self.repeat_windows, bool):
+            raise ValueError(f"{context}: repeat_windows must be a boolean")
+        if (
+            self.repeat_windows
+            and self.cumulative_window is None
+            and self.incremental_window is None
+        ):
+            raise ValueError(
+                f"{context}: repeat_windows requires cumulative_window or incremental_window"
+            )
+
+    def _validate_non_ratio_aggregation(self, context: str) -> None:
+        if (
+            self.aggregation
+            not in COLUMN_AGGREGATIONS | CONDITION_AGGREGATIONS | VALUE_AND_CONDITION_AGGREGATIONS
+        ):
+            raise ValueError(f"{context}: unknown aggregation '{self.aggregation}'")
+        if self.column is not None:
+            validate_column(self.column, context)
+
+        if self.aggregation in COLUMN_AGGREGATIONS:
+            if self.column is None:
+                raise ValueError(f"{context}: '{self.aggregation}' requires a column")
+            if self.where:
+                raise ValueError(f"{context}: '{self.aggregation}' does not take where")
+        elif self.aggregation in VALUE_AND_CONDITION_AGGREGATIONS:
+            if self.column is None or not self.where:
+                raise ValueError(f"{context}: '{self.aggregation}' requires both column and where")
+        elif (self.column is None) == (not self.where):
+            raise ValueError(
+                f"{context}: '{self.aggregation}' requires exactly one of column or where"
+            )
+
+        if self.aggregation == Aggregation.RECENCY_WITHIN:
+            if not is_positive_int(self.within_days):
+                raise ValueError(f"{context}: within_days must be a positive integer")
+            if self.within_days > MAX_WITHIN_DAYS:
+                raise ValueError(f"{context}: within_days must be at most {MAX_WITHIN_DAYS}")
+        elif self.within_days is not None:
+            raise ValueError(f"{context}: within_days is only valid for recency_within")
+
+        if self.encoding is not None and self.aggregation != Aggregation.RECENCY_WITHIN:
+            raise ValueError(f"{context}: encoding is only valid for recency_within")
+
+        if self.scale is not None and not is_number(self.scale):
+            raise ValueError(f"{context}: scale must be a number")
+
+        if self.keep_nulls is not None and self.aggregation not in KEEP_NULLS_AGGREGATIONS:
+            raise ValueError(
+                f"{context}: keep_nulls is only valid for "
+                f"{sorted(a.value for a in KEEP_NULLS_AGGREGATIONS)}; "
+                f"{self.aggregation.value} never returns null for a unit with no rows"
+            )
+
+        if self.winsorize_quantile is not None and self.winsorize_threshold is not None:
+            raise ValueError(
+                f"{context}: declare at most one of winsorize_quantile or winsorize_threshold"
+            )
+        if self.winsorize_quantile is not None and (
+            not is_number(self.winsorize_quantile) or not (0 < self.winsorize_quantile <= 1)
+        ):
+            raise ValueError(
+                f"{context}: winsorize_quantile must be a number greater than 0 and at most 1"
+            )
+        if self.winsorize_threshold is not None and (
+            not is_number(self.winsorize_threshold) or self.winsorize_threshold <= 0
+        ):
+            raise ValueError(f"{context}: winsorize_threshold must be a positive number")
+        if (
+            self.winsorize_quantile is not None or self.winsorize_threshold is not None
+        ) and is_binary(self.aggregation, self.threshold):
+            raise ValueError(
+                f"{context}: winsorize_quantile and winsorize_threshold are not valid for "
+                "yes/no metrics"
+            )
+
+    def inherit_analysis_bases(self) -> None:
+        """Mark analysis_bases as coming from platform defaults or outcomes.
+
+        Inherited analysis_bases take precedence over metric-hub definitions, but are
+        overridden by experiment-level analysis_bases.
+        """
+        if self.analysis_bases:
+            self.inherited_analysis_bases = self.analysis_bases
+            self.analysis_bases = None
+
+    @property
+    def conditions(self) -> list[Any]:
+        if self.aggregation in CONDITION_AGGREGATIONS and self.column is not None:
+            return [Clause(column=self.column)]
+        return self.where
+
+    @property
+    def select_expression_from_aggregation(self) -> str | None:
+        if self.aggregation is None or self.aggregation == Aggregation.RATIO:
+            return None
+        return aggregation_select_expression(
+            self.aggregation,
+            self.column,
+            self.conditions,
+            self.within_days,
+            self.threshold,
+            self.scale,
+            self.keep_nulls if self.keep_nulls is not None else DEFAULT_KEEP_NULLS,
+            self.encoding,
+        )
+
+    @property
+    def bucketed_aggregation(self) -> BucketedAggregation | None:
+        if self.aggregation is None or self.aggregation == Aggregation.RATIO:
+            return None
+        return aggregation_bucketed(
+            self.aggregation,
+            self.column,
+            self.conditions,
+            self.within_days,
+            self.threshold,
+            self.scale,
+            self.keep_nulls if self.keep_nulls is not None else DEFAULT_KEEP_NULLS,
+            self.encoding,
+        )
 
     @staticmethod
     def generate_select_expression(
@@ -207,17 +440,27 @@ class MetricDefinition:
         if conf.app_name == "firefox_desktop":
             default_analysis_units.append(AnalysisUnit.PROFILE_GROUP)
 
+        # precedence: experiment config metric > experiment-level > platform defaults
+        # or outcome metric > metric-hub definition > default
+        analysis_bases = (
+            self.analysis_bases
+            or getattr(conf, "analysis_bases", None)
+            or self.inherited_analysis_bases
+        )
+
         # check if metric depends on other metrics
         if self.depends_on:
             upstream_metrics = []
             # resolve upstream metrics
             for metric_ref in self.depends_on:
-                # check if upstream metric is defined externally as a "definition"
-                upstream_metric = configs.get_metric_definition(metric_ref.name, conf.app_name)
+                # prefer the analysis spec's version of the upstream metric, since it
+                # carries the statistics and overrides; it falls back to the external
+                # definition for its select_expression/data_source when resolved
+                upstream_metric = spec.metrics.definitions.get(metric_ref.name, None)
 
                 if upstream_metric is None:
-                    # check if upstream metric is part of the analysis spec
-                    upstream_metric = spec.metrics.definitions.get(metric_ref.name, None)
+                    # check if upstream metric is defined externally as a "definition"
+                    upstream_metric = configs.get_metric_definition(metric_ref.name, conf.app_name)
 
                 if upstream_metric is None:
                     raise DefinitionNotFound(
@@ -226,7 +469,13 @@ class MetricDefinition:
 
                 upstream_metrics += upstream_metric.resolve(spec, conf, configs)
 
-        if self.select_expression is None or self.data_source is None:
+        select_expression_template = (
+            self.select_expression_from_aggregation
+            if self.select_expression is None
+            else self.select_expression
+        )
+
+        if select_expression_template is None or self.data_source is None:
             # checks if a metric from mozanalysis was referenced
             metric_definition = configs.get_metric_definition(self.name, conf.app_name)
 
@@ -246,8 +495,7 @@ class MetricDefinition:
                         dedent(self.description) if self.description else self.description
                     ),
                     bigger_is_better=self.bigger_is_better,
-                    analysis_bases=self.analysis_bases
-                    or [AnalysisBasis.ENROLLMENTS, AnalysisBasis.EXPOSURES],
+                    analysis_bases=analysis_bases or list(DEFAULT_ANALYSIS_BASES),
                     type=self.type or "scalar",
                     category=self.category,
                     depends_on=upstream_metrics,
@@ -257,13 +505,12 @@ class MetricDefinition:
                     analysis_units=self.analysis_units or default_analysis_units,
                 )
             elif metric_definition:
+                # copy to avoid leaking overrides into the shared definition
+                metric_definition = copy.copy(metric_definition)
                 metric_definition.analysis_bases = (
-                    self.analysis_bases
+                    analysis_bases
                     or metric_definition.analysis_bases
-                    or [
-                        AnalysisBasis.ENROLLMENTS,
-                        AnalysisBasis.EXPOSURES,
-                    ]
+                    or list(DEFAULT_ANALYSIS_BASES)
                 )
                 metric_definition.statistics = self.statistics
                 metric_definition.analysis_units = (
@@ -275,7 +522,7 @@ class MetricDefinition:
         else:
             select_expression = self.generate_select_expression(
                 spec.parameters.definitions,
-                select_expr_template=self.select_expression,
+                select_expr_template=select_expression_template,
                 configs=configs,
             )
 
@@ -301,8 +548,7 @@ class MetricDefinition:
                 ),
                 description=(dedent(self.description) if self.description else self.description),
                 bigger_is_better=self.bigger_is_better,
-                analysis_bases=self.analysis_bases
-                or [AnalysisBasis.ENROLLMENTS, AnalysisBasis.EXPOSURES],
+                analysis_bases=analysis_bases or list(DEFAULT_ANALYSIS_BASES),
                 type=self.type or "scalar",
                 category=self.category,
                 depends_on=upstream_metrics,
@@ -367,7 +613,41 @@ class MetricDefinition:
     def merge(self, other: "MetricDefinition"):
         """Merge with another metric definition."""
         for key in attr.fields_dict(type(self)):
-            setattr(self, key, getattr(other, key) or getattr(self, key))
+            if key == "keep_nulls":
+                other_keep_nulls = other.keep_nulls
+                setattr(
+                    self, key, other_keep_nulls if other_keep_nulls is not None else self.keep_nulls
+                )
+            else:
+                setattr(self, key, getattr(other, key) or getattr(self, key))
+
+
+def _passthrough(obj: Any, _type: Any) -> Any:
+    return obj
+
+
+converter.register_structure_hook(
+    MetricDefinition,
+    make_dict_structure_fn(
+        MetricDefinition,
+        converter,
+        aggregation=override(
+            struct_hook=lambda obj, _type: to_enum(Aggregation, obj, "aggregation")
+        ),
+        column=override(struct_hook=lambda obj, _type: parse_column(obj)),
+        where=override(struct_hook=lambda obj, _type: [parse_condition(clause) for clause in obj]),
+        within_days=override(struct_hook=_passthrough),
+        threshold=override(struct_hook=lambda obj, _type: Threshold.from_dict(obj)),
+        scale=override(struct_hook=_passthrough),
+        keep_nulls=override(struct_hook=_passthrough),
+        encoding=override(struct_hook=lambda obj, _type: to_enum(RecencyEncoding, obj, "encoding")),
+        cumulative_window=override(struct_hook=_passthrough),
+        incremental_window=override(struct_hook=_passthrough),
+        repeat_windows=override(struct_hook=_passthrough),
+        winsorize_quantile=override(struct_hook=_passthrough),
+        winsorize_threshold=override(struct_hook=_passthrough),
+    ),
+)
 
 
 MetricsConfigurationType = dict[AnalysisPeriod, list[Summary]]
