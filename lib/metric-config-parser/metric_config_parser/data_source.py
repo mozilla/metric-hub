@@ -147,14 +147,14 @@ class DataSource:
               which is an (experiment_slug:str -> struct) map, where the
               struct contains a ``branch`` field, which is the branch as a
               string.
-            * 'events_stream': There is an ``experiment`` within a JSON
-              column ``event_extra``. ``branch`` is in the same column.
-            * 'json': There is a top-level ``experiments`` column of
+            * 'events_stream': There is a top-level ``experiments`` column of
               BigQuery ``JSON`` type, which is an (experiment_slug:str ->
               struct) map with a ``branch`` field. This is the client-level
               experiments map carried on every row of ``*.events_stream``
-              tables; unlike 'events_stream' it attributes metric events on
+              tables; unlike 'nimbus_events' it attributes metric events on
               the enrollment day.
+            * 'nimbus_events': There is an ``experiment`` within a JSON
+              column ``event_extra``. ``branch`` is in the same column.
             * None: There is no ``experiments`` column, so skip the
               sanity checks that rely on it. We'll also be unable to
               filter out pre-enrollment data from day 0 in the
