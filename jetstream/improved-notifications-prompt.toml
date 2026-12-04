@@ -1,0 +1,469 @@
+[experiment]
+
+# Foreground Nimbus experiment (webNotificationsPermissionUi feature: site logo
+# and copy in the existing web-notification permission prompt), NOT a
+# background-updater experiment, so no custom enrollment_query and no
+# analysis_unit override. Nimbus randomizes on group_id, so every custom data
+# source below exposes profile_group_id alongside client_id.
+#
+# enrollment_period and end_date are deliberately omitted so Nimbus defaults
+# apply (per metric-hub review feedback on PR #1401).
+#
+# Branches: control (default prompt), treatment-a (logo only),
+# treatment-b (logo + control-forward copy).
+
+segments = [
+  # --- Activity level (built-in) -----------------------------------------
+  "activity_infrequent",
+  "activity_casual",
+  "activity_regular",
+  "activity_core",
+
+  # --- Profile age at enrollment ------------------------------------------
+  "profile_age_0_to_27_days",
+  "profile_age_28_to_180_days",
+  "profile_age_more_than_180_days",
+
+  # --- OS (built-in) --------------------------------------------------------
+  "windows_v1",
+  "macos_v1",
+  "linux_v1",
+]
+
+# ============================================================================
+# EXPOSURE: saw a notification permission prompt
+# ============================================================================
+# The Nimbus exposure event for this feature fires on every notification
+# permission request, including requests Firefox auto-denies without showing a
+# prompt (prompt_blocked, reason no_user_gesture). In a 5% sample of enrollees
+# (2026-11-19..12-01) about 56% of exposed clients never saw a prompt. The
+# brief's acceptance denominator is "saw at least one prompt", so the
+# exposures basis is redefined as a web_notification_permission.prompt_shown
+# event on or after enrollment. The enrollments basis is unchanged.
+
+[experiment.exposure_signal]
+name = "notification_prompt_shown"
+friendly_name = "Saw a notification permission prompt"
+description = """
+Client had at least one web_notification_permission.prompt_shown event on or
+after enrollment (the permission prompt actually rendered).
+"""
+select_expression = "prompts_shown > 0"
+data_source = "web_notification_permission_daily"
+window_start = 0
+window_end = "analysis_window_end"
+
+[metrics]
+
+# Deliberately NOT listed: these auto-apply via jetstream/defaults/firefox_desktop.toml
+# and re-listing them would override the default statistics:
+#   client_level_daily_active_users_v2 (DAU, per_client_dau_impact; the brief
+#   reads the daily table at Day 20+), retained_dau (Week 2 / Week 4 retention,
+#   binomial, daily + weekly), search_count / organic_search_count /
+#   searches_with_ads / ad_clicks, active_hours, uri_count, days_of_use,
+#   qualified_cumulative_days_of_use, is_default_browser, and the deprecated
+#   ping-based `retained`.
+
+weekly = [
+  # Primary (ship / no-ship): read on the exposures basis
+  "notification_permission_allowed",
+  # Denominator / balance check
+  "notification_prompt_shown",
+  # Guardrails
+  "notification_permission_blocked",
+  "notification_permission_revoked",
+  "notification_permission_allowed_then_revoked",
+  "uninstalled",
+  # Mediator: does more acceptance mean more notifications?
+  "received_web_notification",
+  "clicked_web_notification",
+]
+
+overall = [
+  "notification_permission_allowed",
+  "notification_prompt_shown",
+  "notification_permission_blocked",
+  "notification_permission_revoked",
+  "notification_permission_allowed_then_revoked",
+  "uninstalled",
+  "received_web_notification",
+  "clicked_web_notification",
+  "web_notifications_shown_count",
+  "web_notifications_clicked_count",
+  # Acceptance and block by site category (diagnostic, not ship criteria)
+  "notification_permission_allowed_email",
+  "notification_permission_allowed_chat_communication",
+  "notification_permission_allowed_calendar",
+  "notification_permission_allowed_productivity_collaboration",
+  "notification_permission_allowed_social",
+  "notification_permission_allowed_media_streaming",
+  "notification_permission_allowed_other",
+  "notification_permission_blocked_email",
+  "notification_permission_blocked_chat_communication",
+  "notification_permission_blocked_calendar",
+  "notification_permission_blocked_productivity_collaboration",
+  "notification_permission_blocked_social",
+  "notification_permission_blocked_media_streaming",
+  "notification_permission_blocked_other",
+]
+
+# ============================================================================
+# DATA SOURCE: web_notification_permission events, per client-day-category
+# ============================================================================
+# Filtered on event_category AND event_name in the from_expression, never in
+# the select expressions. events_stream is clustered on sample_id,
+# event_category, event_name, so this prunes the scan; an unfiltered
+# glean_events_stream source with the filter in each select_expression joins
+# every enrollee event to enrollments and times out (see the pin_winrt_events
+# fix in metric-hub #1797, and the built-in glean_sap_events_stream).
+#
+# prompt_blocked (auto-denied, ~95% of this category's volume) and icon_shown
+# are left out: they are site-driven and not moved by the prompt UI.
+# Rows are pre-aggregated per client, day and site_category; revocation events
+# carry no site_category and land in 'none'.
+
+[data_sources.web_notification_permission_daily]
+from_expression = """(
+    SELECT
+        DATE(submission_timestamp) AS submission_date,
+        legacy_telemetry_client_id AS client_id,
+        profile_group_id,
+        COALESCE(NULLIF(JSON_VALUE(event_extra, '$.site_category'), ''), 'none') AS site_category,
+        COUNTIF(event_name = 'prompt_shown') AS prompts_shown,
+        COUNTIF(event_name = 'prompt_interaction' AND JSON_VALUE(event_extra, '$.action') = 'allow') AS allows,
+        COUNTIF(event_name = 'prompt_interaction' AND JSON_VALUE(event_extra, '$.action') = 'block') AS blocks,
+        COUNTIF(event_name IN ('permission_revoked_toolbar', 'permission_revoked_preferences')) AS revokes
+    FROM `moz-fx-data-shared-prod.firefox_desktop.events_stream`
+    WHERE event_category = 'web_notification_permission'
+      AND event_name IN (
+          'prompt_shown',
+          'prompt_interaction',
+          'permission_revoked_toolbar',
+          'permission_revoked_preferences'
+      )
+      AND DATE(submission_timestamp) >= '2026-11-19'
+    GROUP BY submission_date, client_id, profile_group_id, site_category
+)"""
+experiments_column_type = "none"
+friendly_name = "Web Notification Permission Events (daily)"
+description = """
+Glean web_notification_permission prompt_shown / prompt_interaction /
+permission_revoked_* events from events_stream, counted per client, day and
+site category, from this experiment's launch onward.
+"""
+
+[metrics.notification_permission_allowed]
+friendly_name = "Notification Permission Allowed"
+description = """
+PRIMARY. Client allowed web notifications for at least one site in the
+interval (prompt_interaction with action = allow). On the exposures basis
+(saw a prompt) this is the brief's client-level acceptance rate.
+"""
+select_expression = "COALESCE(LOGICAL_OR(allows > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_allowed.statistics.binomial]
+
+[metrics.notification_prompt_shown]
+friendly_name = "Notification Prompt Shown"
+description = """
+Client saw at least one web-notification permission prompt in the interval.
+Prompts are site-driven, so this should match across branches; it is the
+denominator check for the acceptance rate on the enrollments basis.
+"""
+select_expression = "COALESCE(LOGICAL_OR(prompts_shown > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_prompt_shown.statistics.binomial]
+
+[metrics.notification_permission_blocked]
+friendly_name = "Notification Permission Blocked"
+description = """
+GUARDRAIL. Client blocked web notifications for at least one site from the
+prompt in the interval (prompt_interaction with action = block).
+"""
+select_expression = "COALESCE(LOGICAL_OR(blocks > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_blocked.statistics.binomial]
+
+[metrics.notification_permission_revoked]
+friendly_name = "Notification Permission Revoked"
+description = """
+Client revoked a web-notification permission from the toolbar or preferences
+in the interval. Includes permissions granted before enrollment.
+"""
+select_expression = "COALESCE(LOGICAL_OR(revokes > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_revoked.statistics.binomial]
+
+[metrics.notification_permission_allowed_then_revoked]
+friendly_name = "Allowed Then Revoked"
+description = """
+GUARDRAIL (post-accept regret). Client allowed a site in the interval and
+revoked a notification permission on the same day or later in the interval.
+Revocation events carry no site, so the revoked site may differ from the
+allowed one. Misses OS-level muting and ignoring.
+"""
+select_expression = """COALESCE(
+    MIN(IF(allows > 0, submission_date, NULL)) <= MAX(IF(revokes > 0, submission_date, NULL)),
+    FALSE
+)"""
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_allowed_then_revoked.statistics.binomial]
+
+# --- By site category (overall only; diagnostic) ---------------------------
+# site_category comes from the toolkit.telemetry.site_categories pref list.
+# Release, 2026-11-24..30, 1% sample: 'other' was 91% of prompts shown and 75%
+# of allowing clients. The brief's finance and shopping categories do not
+# exist in the telemetry; news_publishers and gaming are too small to read.
+
+[metrics.notification_permission_allowed_email]
+friendly_name = "Notification Permission Allowed (email)"
+description = "Client allowed notifications for at least one site categorized as email."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'email' AND allows > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_allowed_email.statistics.binomial]
+
+[metrics.notification_permission_allowed_chat_communication]
+friendly_name = "Notification Permission Allowed (chat_communication)"
+description = "Client allowed notifications for at least one site categorized as chat_communication."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'chat_communication' AND allows > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_allowed_chat_communication.statistics.binomial]
+
+[metrics.notification_permission_allowed_calendar]
+friendly_name = "Notification Permission Allowed (calendar)"
+description = "Client allowed notifications for at least one site categorized as calendar."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'calendar' AND allows > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_allowed_calendar.statistics.binomial]
+
+[metrics.notification_permission_allowed_productivity_collaboration]
+friendly_name = "Notification Permission Allowed (productivity_collaboration)"
+description = "Client allowed notifications for at least one site categorized as productivity_collaboration."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'productivity_collaboration' AND allows > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_allowed_productivity_collaboration.statistics.binomial]
+
+[metrics.notification_permission_allowed_social]
+friendly_name = "Notification Permission Allowed (social)"
+description = "Client allowed notifications for at least one site categorized as social."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'social' AND allows > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_allowed_social.statistics.binomial]
+
+[metrics.notification_permission_allowed_media_streaming]
+friendly_name = "Notification Permission Allowed (media_streaming)"
+description = "Client allowed notifications for at least one site categorized as media_streaming."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'media_streaming' AND allows > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_allowed_media_streaming.statistics.binomial]
+
+[metrics.notification_permission_allowed_other]
+friendly_name = "Notification Permission Allowed (other / uncategorized)"
+description = "Client allowed notifications for at least one site in the 'other' (uncategorized) bucket."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'other' AND allows > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_allowed_other.statistics.binomial]
+
+[metrics.notification_permission_blocked_email]
+friendly_name = "Notification Permission Blocked (email)"
+description = "Client blocked notifications from the prompt for at least one site categorized as email."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'email' AND blocks > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_blocked_email.statistics.binomial]
+
+[metrics.notification_permission_blocked_chat_communication]
+friendly_name = "Notification Permission Blocked (chat_communication)"
+description = "Client blocked notifications from the prompt for at least one site categorized as chat_communication."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'chat_communication' AND blocks > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_blocked_chat_communication.statistics.binomial]
+
+[metrics.notification_permission_blocked_calendar]
+friendly_name = "Notification Permission Blocked (calendar)"
+description = "Client blocked notifications from the prompt for at least one site categorized as calendar."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'calendar' AND blocks > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_blocked_calendar.statistics.binomial]
+
+[metrics.notification_permission_blocked_productivity_collaboration]
+friendly_name = "Notification Permission Blocked (productivity_collaboration)"
+description = "Client blocked notifications from the prompt for at least one site categorized as productivity_collaboration."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'productivity_collaboration' AND blocks > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_blocked_productivity_collaboration.statistics.binomial]
+
+[metrics.notification_permission_blocked_social]
+friendly_name = "Notification Permission Blocked (social)"
+description = "Client blocked notifications from the prompt for at least one site categorized as social."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'social' AND blocks > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_blocked_social.statistics.binomial]
+
+[metrics.notification_permission_blocked_media_streaming]
+friendly_name = "Notification Permission Blocked (media_streaming)"
+description = "Client blocked notifications from the prompt for at least one site categorized as media_streaming."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'media_streaming' AND blocks > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_blocked_media_streaming.statistics.binomial]
+
+[metrics.notification_permission_blocked_other]
+friendly_name = "Notification Permission Blocked (other / uncategorized)"
+description = "Client blocked notifications from the prompt for at least one site in the 'other' (uncategorized) bucket."
+select_expression = "COALESCE(LOGICAL_OR(site_category = 'other' AND blocks > 0), FALSE)"
+data_source = "web_notification_permission_daily"
+
+[metrics.notification_permission_blocked_other.statistics.binomial]
+
+# ============================================================================
+# DATA SOURCE: web_notification events (notifications delivered), per client-day
+# ============================================================================
+# Mediator for the downstream thesis: if acceptance rises but delivered volume
+# does not, there is no fuel for a re-engagement effect. Glean
+# web_notification.shown / clicked (bug 2046221, Firefox 155+; the recipe
+# targets 155+). Filtered on event_category and event_name in the
+# from_expression, as above. Counts are capped at 1,000 per client-day: a few
+# runaway clients send up to ~1M notifications a day, the same threshold the
+# Web Notification Interaction dashboard uses to drop them.
+
+[data_sources.web_notification_daily]
+from_expression = """(
+    SELECT
+        DATE(submission_timestamp) AS submission_date,
+        legacy_telemetry_client_id AS client_id,
+        profile_group_id,
+        LEAST(COUNTIF(event_name = 'shown'), 1000) AS notifications_shown,
+        LEAST(
+            COUNTIF(event_name = 'clicked' AND JSON_VALUE(event_extra, '$.action') IN ('body', 'action-button')),
+            1000
+        ) AS notifications_clicked
+    FROM `moz-fx-data-shared-prod.firefox_desktop.events_stream`
+    WHERE event_category = 'web_notification'
+      AND event_name IN ('shown', 'clicked')
+      AND DATE(submission_timestamp) >= '2026-11-19'
+    GROUP BY submission_date, client_id, profile_group_id
+)"""
+experiments_column_type = "none"
+friendly_name = "Web Notification Events (daily)"
+description = """
+Glean web_notification shown / clicked events from events_stream, counted per
+client-day and capped at 1,000 each, from this experiment's launch onward.
+"""
+
+[metrics.received_web_notification]
+friendly_name = "Received a Web Notification"
+description = "Client was shown at least one web notification in the interval."
+select_expression = "COALESCE(LOGICAL_OR(notifications_shown > 0), FALSE)"
+data_source = "web_notification_daily"
+
+[metrics.received_web_notification.statistics.binomial]
+
+[metrics.clicked_web_notification]
+friendly_name = "Clicked a Web Notification"
+description = "Client clicked the body or an action button of at least one web notification in the interval."
+select_expression = "COALESCE(LOGICAL_OR(notifications_clicked > 0), FALSE)"
+data_source = "web_notification_daily"
+
+[metrics.clicked_web_notification.statistics.binomial]
+
+[metrics.web_notifications_shown_count]
+friendly_name = "Web Notifications Shown (count)"
+description = "Web notifications shown to the client in the interval (each day capped at 1,000)."
+select_expression = "COALESCE(SUM(notifications_shown), 0)"
+data_source = "web_notification_daily"
+
+[metrics.web_notifications_shown_count.statistics.linear_model_mean]
+drop_highest = 0.005
+
+[metrics.web_notifications_clicked_count]
+friendly_name = "Web Notifications Clicked (count)"
+description = "Web notification body / action-button clicks in the interval (each day capped at 1,000)."
+select_expression = "COALESCE(SUM(notifications_clicked), 0)"
+data_source = "web_notification_daily"
+
+[metrics.web_notifications_clicked_count.statistics.linear_model_mean]
+drop_highest = 0.005
+
+# ============================================================================
+# GUARDRAIL: uninstall pings
+# ============================================================================
+# Copied from jetstream/auto-trigger-pin-to-taskbar-existing-users-on-win11.toml
+# with the floor moved to this experiment's launch. Windows only: the uninstall
+# ping is sent by the Windows uninstaller.
+
+[metrics.uninstalled]
+friendly_name = "Uninstalled"
+description = """
+Client sent at least one uninstall ping in the interval (Firefox was
+uninstalled on Windows).
+"""
+select_expression = "COALESCE(COUNT(document_id) > 0, FALSE)"
+data_source = "uninstall_pings"
+
+[metrics.uninstalled.statistics.binomial]
+
+[data_sources.uninstall_pings]
+from_expression = """(
+    SELECT
+        DATE(submission_timestamp) AS submission_date,
+        client_id,
+        profile_group_id,
+        document_id
+    FROM `mozdata.telemetry.uninstall`
+    WHERE DATE(submission_timestamp) >= '2026-11-19'
+)"""
+experiments_column_type = "none"
+friendly_name = "Uninstall Pings"
+description = "Legacy telemetry uninstall ping, one row per uninstall event."
+
+# ============================================================================
+# SEGMENTS: profile age at enrollment
+# ============================================================================
+# The brief's tenure bands (0-28d, 29-180d, 180+), on the built-in
+# profile_age_* pattern (first_seen_date vs enrollment date, built-in
+# clients_last_seen source), so the bands are disjoint and pre-treatment.
+# Boundaries follow the built-ins: 0-27 / 28-180 / 181+.
+
+[segments.profile_age_0_to_27_days]
+friendly_name = "Profile age 0-27 days at enrollment"
+description = "Clients whose first_seen_date is 0-27 days before enrollment."
+select_expression = """COALESCE(
+    DATE_DIFF(MIN(e.enrollment_date), ANY_VALUE(first_seen_date), DAY) BETWEEN 0 AND 27,
+    FALSE
+)"""
+data_source = "clients_last_seen"
+
+[segments.profile_age_28_to_180_days]
+friendly_name = "Profile age 28-180 days at enrollment"
+description = "Clients whose first_seen_date is 28-180 days before enrollment."
+select_expression = """COALESCE(
+    DATE_DIFF(MIN(e.enrollment_date), ANY_VALUE(first_seen_date), DAY) BETWEEN 28 AND 180,
+    FALSE
+)"""
+data_source = "clients_last_seen"
+
+[segments.profile_age_more_than_180_days]
+friendly_name = "Profile age over 180 days at enrollment"
+description = "Clients whose first_seen_date is more than 180 days before enrollment."
+select_expression = """COALESCE(
+    DATE_DIFF(MIN(e.enrollment_date), ANY_VALUE(first_seen_date), DAY) > 180,
+    FALSE
+)"""
+data_source = "clients_last_seen"

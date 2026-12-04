@@ -1,4 +1,5 @@
 import datetime as dt
+import logging
 import shutil
 import tempfile
 from copy import deepcopy
@@ -14,6 +15,7 @@ from git.exc import InvalidGitRepositoryError
 from jinja2 import StrictUndefined
 from pytz import UTC
 
+from metric_config_parser.aggregation import Aggregation
 from metric_config_parser.data_source import DataSourceDefinition
 from metric_config_parser.definition import DefinitionSpec, DefinitionSpecSub
 from metric_config_parser.function import FunctionsSpec
@@ -25,17 +27,26 @@ from .errors import UnexpectedKeyConfigurationException
 from .experiment import Channel, Experiment
 from .featmon import FEATMON_DIR, FeatmonSpec
 from .metric import MetricDefinition
+from .nimbus import (
+    DEFAULTS_DIR,
+    DEFINITIONS_DIR,
+    NIMBUS_DIR,
+    OUTCOMES_DIR,
+    NimbusConfigKind,
+    NimbusDefinitionMismatch,
+    NimbusSpec,
+)
 from .outcome import OutcomeSpec
 from .sql import generate_data_source_sql, generate_metrics_sql
-from .util import TemporaryDirectory
+from .util import TemporaryDirectory, normalize_sql
 
 if TYPE_CHECKING:
     from git.objects.commit import Commit
 
-OUTCOMES_DIR = "outcomes"
-DEFAULTS_DIR = "defaults"
-DEFINITIONS_DIR = "definitions"
+logger = logging.getLogger(__name__)
+
 FUNCTIONS_FILE = "functions.toml"
+NIMBUS_DEFINITIONS_DIR = Path(NIMBUS_DIR) / DEFINITIONS_DIR
 JETSTREAM_CONFIG_URL = "https://github.com/mozilla/jetstream-config"
 
 
@@ -101,6 +112,13 @@ def validate_config_settings(config_file: Path) -> None:
         "alerts",
         "dimensions",
         "functions",
+        # per-period metric lists declarable at an outcome's root (see OutcomeSpec)
+        "daily",
+        "weekly",
+        "28_day",
+        "overall",
+        "preenrollment_weekly",
+        "preenrollment_days28",
     )
 
     core_config_keys_specified = config.keys()
@@ -228,9 +246,270 @@ class FeatmonConfig:
         pass
 
 
+NIMBUS_KIND_DIRS = {
+    NimbusConfigKind.DEFINITIONS: DEFINITIONS_DIR,
+    NimbusConfigKind.DEFAULTS: DEFAULTS_DIR,
+    NimbusConfigKind.OUTCOMES: OUTCOMES_DIR,
+}
+
+
+@attr.s(auto_attribs=True)
+class NimbusConfig:
+    """Represents one file of aggregation-form metrics for a single application: a
+    nimbus/definitions/<application>.toml, a nimbus/defaults/<application>.toml (the
+    application's guardrails), or one outcome's nimbus/outcomes/<application>/<outcome>.toml."""
+
+    slug: str
+    app_name: str
+    spec: NimbusSpec
+    kind: NimbusConfigKind = NimbusConfigKind.DEFINITIONS
+
+    @property
+    def path(self) -> Path:
+        folder = NIMBUS_KIND_DIRS[self.kind]
+        if self.kind == NimbusConfigKind.OUTCOMES:
+            return Path(NIMBUS_DIR) / folder / self.app_name / f"{self.slug}.toml"
+        return Path(NIMBUS_DIR) / folder / f"{self.slug}.toml"
+
+    def validate(self, configs: "ConfigCollection", _experiment=None) -> None:
+        for name, nimbus_data_source in self.spec.data_sources.items():
+            definitions_data_source = configs.get_definitions_data_source_definition(
+                name, self.app_name
+            )
+            if (
+                definitions_data_source is not None
+                and definitions_data_source != nimbus_data_source
+            ):
+                raise ValueError(
+                    f"Data source '{name}' in {self.path} does not match "
+                    f"{DEFINITIONS_DIR}/{self.app_name}.toml"
+                )
+
+            conflicting_outcomes = sorted(
+                outcome_slug
+                for outcome_slug, outcome_data_source in configs._matching_outcome_data_sources(
+                    name, self.app_name
+                )
+                if outcome_data_source != nimbus_data_source
+            )
+            if conflicting_outcomes:
+                raise ValueError(
+                    f"Data source '{name}' in {self.path} does not match outcome(s) "
+                    f"{', '.join(conflicting_outcomes)}"
+                )
+
+        for name, metric in self.spec.metrics.items():
+            if metric.aggregation == Aggregation.RATIO:
+                self._validate_ratio_metric(name, metric, configs)
+                continue
+            data_source = metric.data_source.name if metric.data_source else None
+            if (
+                data_source is None
+                or configs.get_nimbus_data_source_definition(data_source, self.app_name) is None
+            ):
+                raise ValueError(
+                    f"Metric '{name}' in {self.path} references "
+                    f"data source '{data_source}', which is not defined in "
+                    f"{DEFINITIONS_DIR}/{self.app_name}.toml, under {NIMBUS_DIR}/ for "
+                    f"{self.app_name}, or in a Jetstream outcome for {self.app_name}"
+                )
+
+        for other in configs.nimbus_configs:
+            if other.app_name != self.app_name:
+                continue
+            if other.slug == self.slug and other.kind == self.kind:
+                continue
+            duplicate_metrics = sorted(set(self.spec.metrics) & set(other.spec.metrics))
+            if duplicate_metrics:
+                raise ValueError(
+                    f"Metric(s) {', '.join(duplicate_metrics)} in {self.path} are also defined in "
+                    f"{other.path}"
+                )
+            duplicate_data_sources = sorted(
+                set(self.spec.data_sources) & set(other.spec.data_sources)
+            )
+            if duplicate_data_sources:
+                raise ValueError(
+                    f"Data source(s) {', '.join(duplicate_data_sources)} in {self.path} are also "
+                    f"defined in {other.path}"
+                )
+
+    def _validate_ratio_metric(
+        self, name: str, metric: MetricDefinition, configs: "ConfigCollection"
+    ) -> None:
+        components = (
+            ("numerator", metric.numerator or ""),
+            ("denominator", metric.denominator or ""),
+        )
+        for role, component_name in components:
+            component = configs.get_nimbus_metric_definition(component_name, self.app_name)
+            if component is None:
+                raise ValueError(
+                    f"Metric '{name}' in {self.path} has {role} '{component_name}', which is not "
+                    f"defined in {NIMBUS_DIR}/ for {self.app_name}"
+                )
+            if component.aggregation == Aggregation.RATIO:
+                raise ValueError(
+                    f"Metric '{name}' in {self.path} has {role} '{component_name}', which is "
+                    "itself a ratio"
+                )
+
+
+def is_nimbus_definition(path: Path) -> bool:
+    if path.parent.parent.name == NIMBUS_DIR and path.parent.name in (
+        DEFINITIONS_DIR,
+        DEFAULTS_DIR,
+    ):
+        return True
+    return path.parent.parent.name == OUTCOMES_DIR and path.parent.parent.parent.name == NIMBUS_DIR
+
+
+def _load_nimbus_config(
+    nimbus_file: Path, app_name: str, kind: NimbusConfigKind, strict: bool = False
+) -> NimbusConfig | None:
+    if strict:
+        spec = NimbusSpec.from_file(nimbus_file)
+    else:
+        try:
+            spec = NimbusSpec.from_file(nimbus_file)
+        except Exception as e:
+            logger.warning(f"{nimbus_file}: skipping file, failed to load: {e}")
+            return None
+    return NimbusConfig(slug=nimbus_file.stem, app_name=app_name, spec=spec, kind=kind)
+
+
+def _load_nimbus_configs(nimbus_dir: Path, strict: bool = False) -> list[NimbusConfig]:
+    nimbus_configs: list[NimbusConfig] = []
+    if not nimbus_dir.is_dir():
+        return nimbus_configs
+
+    definitions_dir = nimbus_dir / DEFINITIONS_DIR
+    if definitions_dir.is_dir():
+        for nimbus_file in sorted(definitions_dir.glob("*.toml")):
+            config = _load_nimbus_config(
+                nimbus_file,
+                app_name=nimbus_file.stem,
+                kind=NimbusConfigKind.DEFINITIONS,
+                strict=strict,
+            )
+            if config is not None:
+                nimbus_configs.append(config)
+
+    defaults_dir = nimbus_dir / DEFAULTS_DIR
+    if defaults_dir.is_dir():
+        for nimbus_file in sorted(defaults_dir.glob("*.toml")):
+            config = _load_nimbus_config(
+                nimbus_file,
+                app_name=nimbus_file.stem,
+                kind=NimbusConfigKind.DEFAULTS,
+                strict=strict,
+            )
+            if config is not None:
+                nimbus_configs.append(config)
+
+    outcomes_dir = nimbus_dir / OUTCOMES_DIR
+    if outcomes_dir.is_dir():
+        for app_dir in sorted(outcomes_dir.iterdir()):
+            if not app_dir.is_dir():
+                continue
+            for nimbus_file in sorted(app_dir.glob("*.toml")):
+                config = _load_nimbus_config(
+                    nimbus_file,
+                    app_name=app_dir.name,
+                    kind=NimbusConfigKind.OUTCOMES,
+                    strict=strict,
+                )
+                if config is not None:
+                    nimbus_configs.append(config)
+
+    return nimbus_configs
+
+
+def _drop_invalid_nimbus_configs(collection: "ConfigCollection") -> None:
+    dropped_any = True
+    while dropped_any:
+        dropped_any = False
+        valid_configs = []
+        for nimbus_config in collection.nimbus_configs:
+            try:
+                nimbus_config.validate(collection)
+            except Exception as e:
+                logger.warning(f"{nimbus_config.path}: skipping file, failed validation: {e}")
+                dropped_any = True
+                continue
+            valid_configs.append(nimbus_config)
+        collection.nimbus_configs = valid_configs
+
+
+def _validate_nimbus(collection: "ConfigCollection", strict: bool) -> None:
+    if strict:
+        collection.validate_nimbus_configs()
+    else:
+        _drop_invalid_nimbus_configs(collection)
+
+
+def _merge_nimbus_configs(
+    self_configs: list[NimbusConfig], other_configs: list[NimbusConfig]
+) -> list[NimbusConfig]:
+    self_keys = {(nc.app_name, nc.kind, nc.slug) for nc in self_configs}
+    other_by_key = {(nc.app_name, nc.kind, nc.slug): nc for nc in other_configs}
+    other_metric_names_by_app: dict[str, set[str]] = {}
+    other_data_source_names_by_app: dict[str, set[str]] = {}
+    for nc in other_configs:
+        other_metric_names_by_app.setdefault(nc.app_name, set()).update(nc.spec.metrics)
+        other_data_source_names_by_app.setdefault(nc.app_name, set()).update(nc.spec.data_sources)
+
+    merged = []
+    for nc in self_configs:
+        key = (nc.app_name, nc.kind, nc.slug)
+        other_nc = other_by_key.get(key)
+        redefined_metrics = other_metric_names_by_app.get(nc.app_name, set())
+        redefined_data_sources = other_data_source_names_by_app.get(nc.app_name, set())
+        if (
+            other_nc is None
+            and redefined_metrics.isdisjoint(nc.spec.metrics)
+            and redefined_data_sources.isdisjoint(nc.spec.data_sources)
+        ):
+            merged.append(nc)
+            continue
+        other_metrics = other_nc.spec.metrics if other_nc is not None else {}
+        other_data_sources = other_nc.spec.data_sources if other_nc is not None else {}
+        remaining_metrics = {
+            name: metric
+            for name, metric in nc.spec.metrics.items()
+            if name not in redefined_metrics
+        }
+        remaining_data_sources = {
+            name: data_source
+            for name, data_source in nc.spec.data_sources.items()
+            if name not in redefined_data_sources
+        }
+        merged_metrics = {**remaining_metrics, **other_metrics}
+        merged_data_sources = {**remaining_data_sources, **other_data_sources}
+        if not merged_metrics and not merged_data_sources:
+            continue
+        merged.append(
+            attr.evolve(
+                nc,
+                spec=NimbusSpec(metrics=merged_metrics, data_sources=merged_data_sources),
+            )
+        )
+
+    merged += [nc for nc in other_configs if (nc.app_name, nc.kind, nc.slug) not in self_keys]
+    return merged
+
+
 def entity_from_path(
     path: Path, is_private: bool = False
-) -> Config | Outcome | DefaultConfig | DefinitionConfig | FunctionsSpec | FeatmonConfig:
+) -> (
+    Config
+    | Outcome
+    | DefaultConfig
+    | DefinitionConfig
+    | FunctionsSpec
+    | FeatmonConfig
+    | NimbusConfig
+):
     is_outcome = path.parent.parent.name == OUTCOMES_DIR
     is_default_config = path.parent.name == DEFAULTS_DIR
     is_definition_config = path.parent.name == DEFINITIONS_DIR
@@ -245,6 +524,26 @@ def entity_from_path(
         return FeatmonConfig(
             slug=slug,
             spec=FeatmonSpec.from_dict(config_dict, dataset=slug),
+        )
+
+    if is_nimbus_definition(path):
+        if path.parent.parent.name == OUTCOMES_DIR:
+            kind = NimbusConfigKind.OUTCOMES
+            app_name = path.parent.name
+            context = f"{NIMBUS_DIR}/{OUTCOMES_DIR}/{app_name}/{slug}.toml"
+        elif path.parent.name == DEFAULTS_DIR:
+            kind = NimbusConfigKind.DEFAULTS
+            app_name = slug
+            context = f"{NIMBUS_DIR}/{DEFAULTS_DIR}/{slug}.toml"
+        else:
+            kind = NimbusConfigKind.DEFINITIONS
+            app_name = slug
+            context = f"{NIMBUS_DIR}/{DEFINITIONS_DIR}/{slug}.toml"
+        return NimbusConfig(
+            slug=slug,
+            app_name=app_name,
+            spec=NimbusSpec.from_dict(config_dict, platform=app_name, context=context),
+            kind=kind,
         )
 
     validate_config_settings(path)
@@ -339,6 +638,7 @@ class ConfigCollection:
     repos: list[Repository] = attr.Factory(list)  # repos configs were loaded from
     is_private: bool = False
     featmon_configs: list[FeatmonConfig] = attr.Factory(list)
+    nimbus_configs: list[NimbusConfig] = attr.Factory(list)
 
     repo_url = "https://github.com/mozilla/metric-hub"
 
@@ -349,6 +649,8 @@ class ConfigCollection:
         is_private: bool = False,
         path: str | None = None,
         depth: int | None = None,
+        validate_nimbus: bool = True,
+        strict_nimbus: bool = False,
     ) -> "ConfigCollection":
         """Pull in external config files."""
         # download files to a persisted tmp directory
@@ -397,29 +699,54 @@ class ConfigCollection:
             is_private=is_private,
             main_branch=repo.active_branch.name,
             is_tmp_repo=is_tmp_repo,
+            validate_nimbus=validate_nimbus,
+            strict_nimbus=strict_nimbus,
         )
 
     @classmethod
     def from_github_repos(
-        cls, repo_urls: list[str] | None = None, is_private: bool = False
+        cls,
+        repo_urls: list[str] | None = None,
+        is_private: bool = False,
+        validate_nimbus: bool = True,
+        strict_nimbus: bool = False,
     ) -> "ConfigCollection":
         """Load configs from the provided repos."""
         if repo_urls is None or len(repo_urls) < 1:
-            return ConfigCollection.from_github_repo()
+            return ConfigCollection.from_github_repo(
+                validate_nimbus=validate_nimbus, strict_nimbus=strict_nimbus
+            )
 
         configs = None
 
         for repo in repo_urls:
             if configs is None:
-                configs = ConfigCollection.from_github_repo(repo, is_private=is_private)
+                configs = ConfigCollection.from_github_repo(
+                    repo, is_private=is_private, validate_nimbus=False, strict_nimbus=strict_nimbus
+                )
             else:
-                collection = ConfigCollection.from_github_repo(repo, is_private=is_private)
+                collection = ConfigCollection.from_github_repo(
+                    repo, is_private=is_private, validate_nimbus=False, strict_nimbus=strict_nimbus
+                )
                 configs.merge(collection)
-        return configs or ConfigCollection.from_github_repo()
+        if configs is None:
+            return ConfigCollection.from_github_repo(
+                validate_nimbus=validate_nimbus, strict_nimbus=strict_nimbus
+            )
+        if validate_nimbus:
+            _validate_nimbus(configs, strict_nimbus)
+        return configs
 
     @classmethod
     def from_local_repo(
-        cls, repo, path, is_private, main_branch, is_tmp_repo=False
+        cls,
+        repo,
+        path,
+        is_private,
+        main_branch,
+        is_tmp_repo=False,
+        validate_nimbus=True,
+        strict_nimbus=False,
     ) -> "ConfigCollection":
         """Load configs from a local repository."""
 
@@ -515,7 +842,9 @@ class ConfigCollection:
                     )
                 )
 
-        return cls(
+        nimbus_configs = _load_nimbus_configs(files_path / NIMBUS_DIR, strict=strict_nimbus)
+
+        collection = cls(
             external_configs,
             outcomes,
             default_configs,
@@ -531,9 +860,13 @@ class ConfigCollection:
             ],
             is_private=is_private,
             featmon_configs=featmons,
+            nimbus_configs=nimbus_configs,
         )
+        if validate_nimbus:
+            _validate_nimbus(collection, strict_nimbus)
+        return collection
 
-    def as_of(self, timestamp: datetime) -> "ConfigCollection":
+    def as_of(self, timestamp: datetime, strict_nimbus: bool = False) -> "ConfigCollection":
         """Get configs as they were at the provided timestamp."""
         if timestamp is None:
             return self
@@ -589,6 +922,8 @@ class ConfigCollection:
                         self.is_private,
                         repo.main_branch,
                         is_tmp_repo=True,
+                        validate_nimbus=False,
+                        strict_nimbus=strict_nimbus,
                     )
                 except Exception as e:
                     could_load_configs = False
@@ -604,6 +939,8 @@ class ConfigCollection:
                                 self.is_private,
                                 repo.main_branch,
                                 is_tmp_repo=True,
+                                validate_nimbus=False,
+                                strict_nimbus=strict_nimbus,
                             )
                             could_load_configs = True
                             rev = newer_commit.hexsha
@@ -627,6 +964,7 @@ class ConfigCollection:
         if config_collection is None:
             return self
 
+        _validate_nimbus(config_collection, strict_nimbus)
         return config_collection
 
     def spec_for_outcome(self, slug: str, platform: str) -> OutcomeSpec | None:
@@ -676,7 +1014,9 @@ class ConfigCollection:
 
         return None
 
-    def get_data_source_definition(self, slug: str, app_name: str) -> DataSourceDefinition | None:
+    def get_definitions_data_source_definition(
+        self, slug: str, app_name: str
+    ) -> DataSourceDefinition | None:
         for definition in self.definitions:
             if app_name == definition.platform:
                 for (
@@ -686,6 +1026,51 @@ class ConfigCollection:
                     if data_source_slug == slug:
                         return data_source
         return None
+
+    def get_data_source_definition(self, slug: str, app_name: str) -> DataSourceDefinition | None:
+        return self.get_definitions_data_source_definition(slug, app_name)
+
+    def get_nimbus_data_source_definition(
+        self, slug: str, app_name: str
+    ) -> DataSourceDefinition | None:
+        definitions_data_source = self.get_definitions_data_source_definition(slug, app_name)
+        if definitions_data_source is not None:
+            return definitions_data_source
+        for nimbus_config in self.nimbus_configs:
+            if app_name == nimbus_config.app_name:
+                nimbus_data_source = nimbus_config.spec.data_sources.get(slug)
+                if nimbus_data_source is not None:
+                    return nimbus_data_source
+        return self._get_outcome_data_source_definition(slug, app_name)
+
+    def _matching_outcome_data_sources(
+        self, slug: str, app_name: str
+    ) -> list[tuple[str, DataSourceDefinition]]:
+        matches: list[tuple[str, DataSourceDefinition]] = []
+        for outcome in self.outcomes:
+            if outcome.platform != app_name:
+                continue
+            outcome_data_source = outcome.spec.data_sources.definitions.get(slug)
+            if outcome_data_source is not None:
+                matches.append((outcome.slug, outcome_data_source))
+        return matches
+
+    def _get_outcome_data_source_definition(
+        self, slug: str, app_name: str
+    ) -> DataSourceDefinition | None:
+        matches = self._matching_outcome_data_sources(slug, app_name)
+
+        if not matches:
+            return None
+
+        _, first_data_source = matches[0]
+        if any(data_source != first_data_source for _, data_source in matches[1:]):
+            conflicting_outcomes = sorted({outcome_slug for outcome_slug, _ in matches})
+            raise ValueError(
+                f"Data source '{slug}' for {app_name} is defined differently across "
+                f"outcomes {', '.join(conflicting_outcomes)}"
+            )
+        return first_data_source
 
     def get_segment_data_source_definition(
         self, slug: str, app_name: str
@@ -720,6 +1105,157 @@ class ConfigCollection:
                 segments.extend(definition.spec.segments.definitions.values())
 
         return segments
+
+    def get_nimbus_metric_definition(self, slug: str, app_name: str) -> MetricDefinition | None:
+        for nimbus_config in self.nimbus_configs:
+            if app_name == nimbus_config.app_name:
+                metric = nimbus_config.spec.metrics.get(slug)
+                if metric is not None:
+                    return metric
+
+        return None
+
+    def validate_nimbus_configs(self) -> None:
+        for nimbus_config in self.nimbus_configs:
+            nimbus_config.validate(self)
+
+    def nimbus_definition_mismatches(self) -> list[NimbusDefinitionMismatch]:
+        env = self.get_env()
+        mismatches = []
+        for nimbus_config in self.nimbus_configs:
+            for name, metric in nimbus_config.spec.metrics.items():
+                definition = self.get_metric_definition(name, nimbus_config.app_name)
+                if definition is not None:
+                    mismatch = self._nimbus_definition_mismatch(
+                        env, nimbus_config.app_name, name, metric, definition
+                    )
+                    if mismatch is not None:
+                        mismatches.append(mismatch)
+
+                for outcome in self.outcomes:
+                    if outcome.platform != nimbus_config.app_name:
+                        continue
+                    outcome_metric = outcome.spec.metrics.get(name)
+                    if outcome_metric is None:
+                        continue
+                    if metric.aggregation == Aggregation.RATIO:
+                        outcome_population_ratio = (outcome_metric.statistics or {}).get(
+                            "population_ratio"
+                        )
+                        if (
+                            outcome_metric.select_expression is None
+                            and outcome_metric.data_source is None
+                            and not outcome_metric.depends_on
+                            and not outcome_population_ratio
+                        ):
+                            continue
+                    elif (
+                        outcome_metric.select_expression is None
+                        and outcome_metric.data_source is None
+                    ):
+                        continue
+                    mismatch = self._nimbus_definition_mismatch(
+                        env,
+                        nimbus_config.app_name,
+                        name,
+                        metric,
+                        outcome_metric,
+                        outcome=outcome.slug,
+                    )
+                    if mismatch is not None:
+                        mismatches.append(mismatch)
+        return mismatches
+
+    def _nimbus_definition_mismatch(
+        self,
+        env: jinja2.Environment,
+        app_name: str,
+        name: str,
+        nimbus_metric: MetricDefinition,
+        other: MetricDefinition,
+        outcome: str | None = None,
+    ) -> NimbusDefinitionMismatch | None:
+        if nimbus_metric.aggregation == Aggregation.RATIO:
+            return self._nimbus_ratio_mismatch(app_name, name, nimbus_metric, other, outcome)
+
+        nimbus_template = nimbus_metric.select_expression_from_aggregation or ""
+        nimbus_sql = normalize_sql(env.from_string(nimbus_template).render())
+        nimbus_data_source = nimbus_metric.data_source.name if nimbus_metric.data_source else None
+
+        other_template = other.select_expression or other.select_expression_from_aggregation
+        other_sql = (
+            normalize_sql(env.from_string(other_template).render())
+            if other_template is not None
+            else None
+        )
+        other_data_source = other.data_source.name if other.data_source else None
+
+        if nimbus_sql == other_sql and nimbus_data_source == other_data_source:
+            return None
+
+        return NimbusDefinitionMismatch(
+            app_name=app_name,
+            metric=name,
+            nimbus_select_expression=nimbus_sql,
+            definitions_select_expression=other_sql,
+            nimbus_data_source=nimbus_data_source,
+            definitions_data_source=other_data_source,
+            outcome=outcome,
+        )
+
+    @staticmethod
+    def _ratio_text(numerator: str, denominator: str) -> str:
+        return f"ratio(numerator={numerator}, denominator={denominator})"
+
+    def _nimbus_ratio_mismatch(
+        self,
+        app_name: str,
+        name: str,
+        nimbus_metric: MetricDefinition,
+        other: MetricDefinition,
+        outcome: str | None,
+    ) -> NimbusDefinitionMismatch | None:
+        nimbus_numerator = nimbus_metric.numerator or ""
+        nimbus_denominator = nimbus_metric.denominator or ""
+        nimbus_components = {nimbus_numerator, nimbus_denominator}
+
+        depends_on_names = (
+            {metric_ref.name for metric_ref in other.depends_on} if other.depends_on else None
+        )
+        population_ratio = (other.statistics or {}).get("population_ratio")
+        numerator_value = population_ratio.get("numerator") if population_ratio else None
+        denominator_value = population_ratio.get("denominator") if population_ratio else None
+        statistic_pair: tuple[str, str] | None = (
+            (str(numerator_value), str(denominator_value))
+            if numerator_value is not None and denominator_value is not None
+            else None
+        )
+
+        depends_on_mismatch = depends_on_names is not None and depends_on_names != nimbus_components
+        statistic_mismatch = statistic_pair is not None and statistic_pair != (
+            nimbus_numerator,
+            nimbus_denominator,
+        )
+        mismatched = depends_on_mismatch or statistic_mismatch
+        if not mismatched:
+            return None
+
+        if statistic_pair is not None:
+            other_text: str | None = self._ratio_text(*statistic_pair)
+        elif depends_on_names is not None:
+            other_text = f"ratio({', '.join(sorted(depends_on_names))})"
+        else:
+            other_text = None
+
+        return NimbusDefinitionMismatch(
+            app_name=app_name,
+            metric=name,
+            nimbus_select_expression=self._ratio_text(nimbus_numerator, nimbus_denominator),
+            definitions_select_expression=other_text,
+            nimbus_data_source=None,
+            definitions_data_source=None,
+            outcome=outcome,
+        )
 
     def get_metrics_sql(
         self,
@@ -846,6 +1382,10 @@ class ConfigCollection:
                 featmons[fc.slug] = fc
         self.featmon_configs = list(featmons.values())
 
+        self.nimbus_configs = _merge_nimbus_configs(
+            self.nimbus_configs, deepcopy(other.nimbus_configs)
+        )
+
         self.repos += other.repos
 
 
@@ -859,7 +1399,9 @@ class LocalConfigCollection(ConfigCollection):
     """
 
     @classmethod
-    def from_local_path(cls, path: str, is_private: bool = False) -> "ConfigCollection":
+    def from_local_path(
+        cls, path: str, is_private: bool = False, strict_nimbus: bool = False
+    ) -> "ConfigCollection":
         """Load configs from a local non-repo copy of a metric-hub-like folder structure.
 
         Args:
@@ -954,7 +1496,9 @@ class LocalConfigCollection(ConfigCollection):
                     )
                 )
 
-        return cls(
+        nimbus_configs = _load_nimbus_configs(files_path / NIMBUS_DIR, strict=strict_nimbus)
+
+        collection = cls(
             external_configs,
             outcomes,
             default_configs,
@@ -963,7 +1507,10 @@ class LocalConfigCollection(ConfigCollection):
             repos=[],
             is_private=is_private,
             featmon_configs=featmons,
+            nimbus_configs=nimbus_configs,
         )
+        _validate_nimbus(collection, strict_nimbus)
+        return collection
 
     @classmethod
     def from_github_repo(
@@ -972,6 +1519,8 @@ class LocalConfigCollection(ConfigCollection):
         is_private: bool = False,
         path: str | None = None,
         depth: int | None = None,
+        validate_nimbus: bool = True,
+        strict_nimbus: bool = False,
     ):
         raise NotImplementedError(
             "`from_github_repo` is not valid for non-repo-based LocalConfigCollection. "
@@ -980,7 +1529,11 @@ class LocalConfigCollection(ConfigCollection):
 
     @classmethod
     def from_github_repos(
-        cls, repo_urls: list[str] | None = None, is_private: bool = False
+        cls,
+        repo_urls: list[str] | None = None,
+        is_private: bool = False,
+        validate_nimbus: bool = True,
+        strict_nimbus: bool = False,
     ) -> "ConfigCollection":
         raise NotImplementedError(
             "`from_github_repos` is not valid for non-repo-based LocalConfigCollection. "
@@ -989,7 +1542,14 @@ class LocalConfigCollection(ConfigCollection):
 
     @classmethod
     def from_local_repo(
-        cls, repo, path, is_private, main_branch, is_tmp_repo=False
+        cls,
+        repo,
+        path,
+        is_private,
+        main_branch,
+        is_tmp_repo=False,
+        validate_nimbus=True,
+        strict_nimbus=False,
     ) -> "ConfigCollection":
         raise NotImplementedError(
             "`from_local_repo` is not valid for non-repo-based LocalConfigCollection. "
@@ -997,7 +1557,7 @@ class LocalConfigCollection(ConfigCollection):
         )
 
     @classmethod
-    def as_of(self, timestamp: datetime) -> "ConfigCollection":
+    def as_of(self, timestamp: datetime, strict_nimbus: bool = False) -> "ConfigCollection":
         raise NotImplementedError(
             "`as_of` is not valid for non-repo-based LocalConfigCollection. "
             + "Use ConfigCollection for this feature."
