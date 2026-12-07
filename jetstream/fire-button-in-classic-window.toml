@@ -4,8 +4,6 @@
 #
 # Fire Button probes (fire_button.*) landed in Nightly 160 (FELTPY-100).
 # See FELTPY-197 for consolidated telemetry events list.
-# Experiment live since 2026-11-25.
-
 [experiment]
 enrollment_period = 7
 segments = ["regular_users_v3", "new_or_resurrected_v3", "no_recent_clear_data"]
@@ -56,6 +54,20 @@ overall = [
     "fire_button_abandonments",
     "fire_button_choose_clicked",
 ]
+
+[segments.data_sources.clear_data_interactions]
+from_expression = """(
+  SELECT
+    p.metrics.uuid.legacy_telemetry_client_id AS client_id,
+    p.metrics.uuid.legacy_telemetry_profile_group_id AS profile_group_id,
+    DATE(p.submission_timestamp) AS submission_date,
+    COALESCE((SELECT SUM(kv.value) FROM UNNEST(p.metrics.labeled_counter.browser_ui_interaction_app_menu) kv WHERE kv.key = 'appMenuClearRecentHistory'), 0) AS app_menu_actions,
+    COALESCE((SELECT SUM(kv.value) FROM UNNEST(p.metrics.labeled_counter.browser_ui_interaction_keyboard) kv WHERE kv.key IN ('key-sanitize', 'key-sanitize-mac')), 0) AS keyboard_actions,
+    COALESCE((SELECT SUM(kv.value) FROM UNNEST(p.metrics.labeled_counter.browser_ui_interaction_menu_bar) kv WHERE kv.key = 'sanitizeItem'), 0) AS menu_bar_actions,
+    COALESCE((SELECT SUM(kv.value) FROM UNNEST(p.metrics.labeled_counter.browser_ui_interaction_preferences_pane_privacy) kv WHERE kv.key IN ('clearSiteDataButton', 'clearHistoryButton')), 0) AS settings_actions,
+    COALESCE((SELECT SUM(kv.value) FROM UNNEST(p.metrics.labeled_counter.browser_ui_interaction_nav_bar) kv WHERE kv.key = 'panic-button'), 0) AS forget_button_actions
+  FROM `mozdata.firefox_desktop.metrics` p
+)"""
 
 # Segment: users with no clear-data activity in the 28 days before enrollment.
 # Directly measures "net new users clearing browsing data."
