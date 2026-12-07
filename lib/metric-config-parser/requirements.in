@@ -18,11 +18,11 @@ cattrs==26.2.1
     # via mozilla-metric-config-parser
 certifi==2026.11.20
     # via requests
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
     # via requests
 click==8.5.1
     # via mozilla-metric-config-parser
-coverage[toml]==7.17.4
+coverage[toml]==7.17.5
     # via
     #   mozilla-metric-config-parser
     #   pytest-cov
@@ -54,7 +54,7 @@ mypy==2.4.1
     # via mozilla-metric-config-parser
 mypy-extensions==1.2.0
     # via mypy
-packaging==26.3
+packaging==26.4
     # via pytest
 pathspec==1.1.1
     # via mypy
@@ -101,9 +101,9 @@ toml==0.10.2
     # via mozilla-metric-config-parser
 types-futures==3.3.8
     # via mozilla-metric-config-parser
-types-protobuf==7.35.1.20260906
+types-protobuf==7.35.1.20261122
     # via mozilla-metric-config-parser
-types-pytz==2026.6.0.20261031
+types-pytz==2026.6.0.20261122
     # via mozilla-metric-config-parser
 types-pyyaml==6.0.12.20261113
     # via mozilla-metric-config-parser
