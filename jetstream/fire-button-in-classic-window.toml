@@ -4,6 +4,7 @@
 #
 # Fire Button probes (fire_button.*) landed in Nightly 160 (FELTPY-100).
 # See FELTPY-197 for consolidated telemetry events list.
+# Experiment live since 2026-11-25.
 
 [experiment]
 enrollment_period = 7
