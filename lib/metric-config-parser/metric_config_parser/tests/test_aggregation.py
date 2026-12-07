@@ -74,6 +74,20 @@ class TestSelectExpression:
                 "COUNTIF(a > 0 AND b > 0)",
             ),
             (
+                {"aggregation": "count_days", "column": "submission_date"},
+                "COUNT(DISTINCT submission_date)",
+                "COUNT(DISTINCT submission_date)",
+            ),
+            (
+                {
+                    "aggregation": "count_days",
+                    "column": "submission_date",
+                    "where": [{"column": "a", "op": ">", "value": 0}],
+                },
+                "COUNT(DISTINCT IF(a > 0, submission_date, NULL))",
+                "COUNT(DISTINCT IF(a > 0, submission_date, NULL))",
+            ),
+            (
                 {"aggregation": "any", "where": [{"column": "a"}]},
                 '{{agg_any("a")}}',
                 "COALESCE(LOGICAL_OR(a), FALSE)",
@@ -125,6 +139,25 @@ class TestBucketedAggregation:
                     ],
                 },
                 BucketedAggregation("COUNTIF(a > 0 AND b > 0)", Combine.SUM, "0", "{combined}"),
+            ),
+            (
+                {"aggregation": "count_days", "column": "submission_date"},
+                BucketedAggregation(
+                    "COUNT(DISTINCT submission_date)", Combine.SUM, "0", "{combined}"
+                ),
+            ),
+            (
+                {
+                    "aggregation": "count_days",
+                    "column": "submission_date",
+                    "where": [{"column": "a", "op": ">", "value": 0}],
+                },
+                BucketedAggregation(
+                    "COUNT(DISTINCT IF(a > 0, submission_date, NULL))",
+                    Combine.SUM,
+                    "0",
+                    "{combined}",
+                ),
             ),
             (
                 {"aggregation": "any", "where": [{"column": "a"}]},
@@ -606,7 +639,9 @@ class TestKeepNulls:
         assert metric.select_expression_from_aggregation == template
         assert metric.bucketed_aggregation == bucketed
 
-    @pytest.mark.parametrize("aggregation", ["count", "count_where", "recency_within"])
+    @pytest.mark.parametrize(
+        "aggregation", ["count", "count_where", "count_days", "recency_within"]
+    )
     def test_rejects_keep_nulls_on_other_aggregations(self, aggregation):
         fields = {"aggregation": aggregation, "column": "a", "keep_nulls": True}
         if aggregation == "recency_within":
@@ -677,7 +712,13 @@ class TestRecencyEncoding:
 class TestIsBinary:
     @pytest.mark.parametrize(
         "aggregation",
-        [Aggregation.SUM, Aggregation.SUM_WHERE, Aggregation.COUNT, Aggregation.COUNT_WHERE],
+        [
+            Aggregation.SUM,
+            Aggregation.SUM_WHERE,
+            Aggregation.COUNT,
+            Aggregation.COUNT_WHERE,
+            Aggregation.COUNT_DAYS,
+        ],
     )
     def test_false_without_a_threshold(self, aggregation):
         assert is_binary(aggregation, None) is False
@@ -688,7 +729,13 @@ class TestIsBinary:
 
     @pytest.mark.parametrize(
         "aggregation",
-        [Aggregation.SUM, Aggregation.SUM_WHERE, Aggregation.COUNT, Aggregation.COUNT_WHERE],
+        [
+            Aggregation.SUM,
+            Aggregation.SUM_WHERE,
+            Aggregation.COUNT,
+            Aggregation.COUNT_WHERE,
+            Aggregation.COUNT_DAYS,
+        ],
     )
     def test_true_with_a_threshold(self, aggregation):
         assert is_binary(aggregation, Threshold(op=Operator.GT, value=0)) is True
@@ -702,6 +749,7 @@ class TestWinsorize:
             {"aggregation": "sum_where", "column": "a", "where": [{"column": "b"}]},
             {"aggregation": "count", "column": "a"},
             {"aggregation": "count_where", "column": "a"},
+            {"aggregation": "count_days", "column": "a"},
         ],
     )
     def test_winsorize_quantile_does_not_change_generated_sql(self, fields):
@@ -721,6 +769,7 @@ class TestWinsorize:
             {"aggregation": "sum_where", "column": "a", "where": [{"column": "b"}]},
             {"aggregation": "count", "column": "a"},
             {"aggregation": "count_where", "column": "a"},
+            {"aggregation": "count_days", "column": "a"},
         ],
     )
     def test_winsorize_threshold_does_not_change_generated_sql(self, fields):
@@ -787,6 +836,12 @@ class TestSingleBucketCollapse:
                         ]
                     }
                 ],
+            },
+            {"aggregation": "count_days", "column": "submission_date"},
+            {
+                "aggregation": "count_days",
+                "column": "submission_date",
+                "where": [{"column": "a", "op": ">", "value": 0}],
             },
         ],
     )
