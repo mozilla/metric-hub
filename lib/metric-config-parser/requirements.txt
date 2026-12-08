@@ -1418,9 +1418,9 @@ types-requests==2.33.0.20261030 \
     --hash=sha256:06cfc2e92399bf46eda78a65cd0e2203d29ebbeede78b4ab0a5922f749ce1492 \
     --hash=sha256:42d75eb02ed0f8220904c8fc08d3129742e7fce42fd5cf706395c8bb4c0ad990
     # via -r requirements.in
-types-setuptools==84.2.0.20261104 \
-    --hash=sha256:1ec758bbeddf88d52f963fe663beabc2117b6aae73cf3d2902d7dd0df81bd76e \
-    --hash=sha256:23e9bf876adca8df2285a68f76c355128b1e679b27cfec4854faf350cd7999e5
+types-setuptools==84.2.0.20261204 \
+    --hash=sha256:3965c19fe0184d73df7f3b1852e284491233b9b091ee036f0c26b80544c51762 \
+    --hash=sha256:eb1862c900a64b45d72ce6c82456e300550e56a92498f52c8e841eff6dc01d70
     # via -r requirements.in
 types-six==1.17.0.20261008 \
     --hash=sha256:798d2828334c4b0db1615d40223ccd8d79fd63eec78cb92056c8292c11f8bdf6 \
