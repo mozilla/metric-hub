@@ -21,3 +21,9 @@ metrics = [
     "active_hours",
     "days_of_use",
 ]
+
+[firefox_ios]
+metrics = [
+    "active_hours",
+    "days_of_use",
+]
