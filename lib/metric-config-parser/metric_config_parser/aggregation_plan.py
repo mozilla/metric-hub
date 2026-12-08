@@ -14,6 +14,7 @@ from .aggregation import (
     is_binary,
 )
 from .config import ConfigCollection
+from .data_source import render_from_expr_for_dataset
 from .definition import DefinitionSpec
 from .errors import DefinitionNotFound
 from .metric import MetricDefinition
@@ -24,11 +25,23 @@ from .project import ProjectConfiguration
 class AggregationSource:
     data_source: str
     from_expression: str
+    from_expression_template: str
+    default_dataset: str | None
     client_id_column: str
     group_id_column: str
     analysis_units: tuple[str, ...]
     submission_date_column: str
     columns: tuple[str, ...]
+
+    def from_expr_for(self, dataset: str | None) -> str:
+        """Renders ``from_expression_template`` for the given dataset.
+
+        Falls back to ``default_dataset`` when ``dataset`` is None. A source with
+        no ``{dataset}`` placeholder renders to its ``from_expression`` unchanged.
+        """
+        return render_from_expr_for_dataset(
+            self.data_source, self.from_expression_template, self.default_dataset, dataset
+        )
 
 
 @attr.s(auto_attribs=True, frozen=True)
@@ -174,6 +187,8 @@ def _resolve_data_source(
     return AggregationSource(
         data_source=data_source_name,
         from_expression=data_source.from_expr_for(None),
+        from_expression_template=data_source.from_expression,
+        default_dataset=data_source.default_dataset,
         client_id_column=data_source.client_id_column,
         group_id_column=data_source.group_id_column,
         analysis_units=tuple(unit.value for unit in data_source.analysis_units),
