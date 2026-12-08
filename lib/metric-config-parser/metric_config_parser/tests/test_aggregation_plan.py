@@ -574,3 +574,60 @@ class TestConditionOperatorSource:
         plan = aggregation_plan(collection, "firefox_desktop", ["pip_disabled"])
 
         assert plan.sources["clients_daily"].columns == ("event_category", "event_name")
+
+    def test_a_templated_data_source_exposes_its_template_and_default(self, tmp_path):
+        shutil.copytree(FIXTURE_DIR, tmp_path, dirs_exist_ok=True)
+        nimbus_file = tmp_path / "nimbus" / "definitions" / "firefox_desktop.toml"
+        nimbus_file.write_text(
+            f"{nimbus_file.read_text()}\n"
+            "[data_sources.templated_baseline]\n"
+            'from_expression = "mozdata.{dataset}.baseline"\n'
+            'default_dataset = "org_mozilla_firefox"\n\n'
+            "[metrics.templated_dataset_metric]\n"
+            'data_source = "templated_baseline"\n'
+            'aggregation = "count"\n'
+            'column = "submission_date"\n'
+        )
+
+        collection = LocalConfigCollection.from_local_path(tmp_path)
+        plan = aggregation_plan(collection, "firefox_desktop", ["templated_dataset_metric"])
+
+        source = plan.sources["templated_baseline"]
+        assert source.from_expression_template == "mozdata.{dataset}.baseline"
+        assert source.default_dataset == "org_mozilla_firefox"
+        assert source.from_expression == "mozdata.org_mozilla_firefox.baseline"
+
+    def test_a_templated_data_source_renders_for_a_given_dataset_and_for_none(self, tmp_path):
+        shutil.copytree(FIXTURE_DIR, tmp_path, dirs_exist_ok=True)
+        nimbus_file = tmp_path / "nimbus" / "definitions" / "firefox_desktop.toml"
+        nimbus_file.write_text(
+            f"{nimbus_file.read_text()}\n"
+            "[data_sources.templated_baseline]\n"
+            'from_expression = "mozdata.{dataset}.baseline"\n'
+            'default_dataset = "org_mozilla_firefox"\n\n'
+            "[metrics.templated_dataset_metric]\n"
+            'data_source = "templated_baseline"\n'
+            'aggregation = "count"\n'
+            'column = "submission_date"\n'
+        )
+
+        collection = LocalConfigCollection.from_local_path(tmp_path)
+        plan = aggregation_plan(collection, "firefox_desktop", ["templated_dataset_metric"])
+
+        source = plan.sources["templated_baseline"]
+        assert source.from_expr_for("org_mozilla_firefox_beta") == (
+            "mozdata.org_mozilla_firefox_beta.baseline"
+        )
+        assert source.from_expr_for(None) == "mozdata.org_mozilla_firefox.baseline"
+        assert source.from_expr_for(None) == source.from_expression
+
+    def test_a_non_templated_data_source_renders_to_itself_for_any_dataset(self):
+        collection = load_collection()
+
+        plan = aggregation_plan(collection, "firefox_desktop", ["active_hours"])
+
+        source = plan.sources["clients_daily"]
+        assert source.from_expression_template == source.from_expression
+        assert source.default_dataset is None
+        assert source.from_expr_for(None) == source.from_expression
+        assert source.from_expr_for("some_other_dataset") == source.from_expression
