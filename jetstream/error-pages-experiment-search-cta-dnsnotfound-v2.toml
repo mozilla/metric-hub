@@ -144,6 +144,8 @@ description = "Top-level, online, non-TRR-only dnsNotFound error page loads (exp
 #   analysis population) with CUPED on the same metric over the 7 days before
 #   enrollment. Do not read results from an unclipped variant: it is ~10x less
 #   sensitive for this metric.
+#   NOTE: as of 2026-11-19 (jetstream #3340) the default linear_model_mean clipping
+#   threshold is 0.0% (no clipping), so linear_model_mean must override drop_highest.
 #
 # search_count_glean (Glean telemetry, existing metric-hub definition) is the paired
 #   SECONDARY. Glean SAP events do include source = 'errorpage', so no custom
@@ -170,6 +172,7 @@ category = "search"
 type = "scalar"
 
 [metrics.search_count_incl_errorpage.statistics.linear_model_mean]
+drop_highest = 0.005
 [metrics.search_count_incl_errorpage.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 
@@ -177,5 +180,6 @@ period = "preenrollment_week"
 analysis_bases = ["enrollments", "exposures"]
 
 [metrics.search_count_glean.statistics.linear_model_mean]
+drop_highest = 0.005
 [metrics.search_count_glean.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
