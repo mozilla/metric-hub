@@ -1493,14 +1493,17 @@ Count of New Tab widget actions per client, using the same definition as
 """
 
 [metrics.newtab_partner_widget_hide_or_disable]
-data_source = "newtab_widget_events"
-select_expression = "COALESCE(LOGICAL_OR(is_partner_widget_hide_or_disable), FALSE)"
+data_source = "widgets_client_daily"
+select_expression = """COALESCE(LOGICAL_OR(
+  widget_name IN ('travel', 'solitaire', 'horoscopes') AND disabled_count > 0
+), FALSE)"""
 friendly_name = "Newtab Partner Widget Hide or Disable"
 type = "scalar"
 description = """
-Whether the client disabled a partner widget (Travel, Solitaire or Horoscopes) or hid the
-whole widget container. A container hide (`hide_all`) carries no widget name, so it counts
-whenever it happens, which slightly overcounts clients who hid the container for other reasons.
+Whether the client hid or disabled a partner widget (Travel, Solitaire or Horoscopes).
+Hiding the whole widget container (`hide_all`) sends a `widgets_enabled` event with
+`enabled = false` for each active widget, so container hides that remove a partner widget
+are counted through `disabled_count`.
 """
 
 ########################### END OF NEW TAB METRICS ###########################
@@ -2350,10 +2353,6 @@ from_expression = """(
     ping_info.experiments AS experiments,
     e.name AS event_name,
     mozfun.map.get_key(e.extra, 'widget_name') AS widget_name,
-    (
-      (e.name = 'widgets_container_action' AND mozfun.map.get_key(e.extra, 'action_type') = 'hide_all')
-      OR (e.name = 'widgets_enabled' AND mozfun.map.get_key(e.extra, 'enabled') = 'false')
-    ) AS is_hide_or_disable,
     NOT (
       (e.name = 'widgets_container_action' AND mozfun.map.get_key(e.extra, 'action_type') = 'hide_all')
       OR (e.name = 'widgets_enabled' AND mozfun.map.get_key(e.extra, 'enabled') = 'false')
@@ -2361,15 +2360,7 @@ from_expression = """(
         e.name = 'widgets_user_event'
         AND mozfun.map.get_key(e.extra, 'user_action') IN ('message_impression', 'trackers_blocked_impression')
       )
-    ) AS is_widget_engagement,
-    (
-      (e.name = 'widgets_container_action' AND mozfun.map.get_key(e.extra, 'action_type') = 'hide_all')
-      OR (
-        e.name = 'widgets_enabled'
-        AND mozfun.map.get_key(e.extra, 'enabled') = 'false'
-        AND mozfun.map.get_key(e.extra, 'widget_name') IN ('travel', 'solitaire', 'horoscopes')
-      )
-    ) AS is_partner_widget_hide_or_disable
+    ) AS is_widget_engagement
   FROM `moz-fx-data-shared-prod.firefox_desktop.newtab`, UNNEST(events) AS e
   WHERE
     e.category = 'newtab'
@@ -2380,8 +2371,19 @@ experiments_column_type = "native"
 friendly_name = "New Tab Widget Events"
 description = """
 One row per New Tab widget event (`widgets_user_event`, `widgets_enabled`,
-`widgets_container_action`) from the newtab ping, with flags classifying each event as
-engagement, hide/disable, or a partner widget (Travel, Solitaire, Horoscopes) hide/disable.
+`widgets_container_action`) from the newtab ping, flagged as engagement or not. Reads the raw
+ping rather than `widgets_client_daily` because that table has no container actions.
+"""
+
+[data_sources.widgets_client_daily]
+from_expression = "moz-fx-data-shared-prod.firefox_desktop.widgets_client_daily"
+client_id_column = "client_id"
+experiments_column_type = "native"
+friendly_name = "Widgets Client Daily"
+description = """
+New Tab widget activity aggregated to one row per client, widget and widget size per day,
+built from `widgets_user_event`, `widgets_enabled` and `widgets_impression`. Does not include
+widget container actions (`widgets_container_action`).
 """
 
 [data_sources.clients_first_seen_28_days_later]
