@@ -4,10 +4,13 @@
 # We sized this OMC experiment assuming Jetstream would count everyone who sees the message over the entire experiment duration.
 # We did not know it only counts users exposed during enrollment (October 20 to 27, 2026).
 # The revised enrollment period will allow us to salvage our experiment by ensuring more users who saw the message are counted.
-# The revised end date (December 3, 2026) then allows us to measure impact for 21 days post exposure for each of the exposed users.
+# The revised end date then allows us to measure impact for 21 days post exposure for each of the exposed users.
 # We're also adding our H2 search metrics.
-enrollment_period = 23
-end_date = "2026-12-03"
+# Extended on December 9, 2026: enrolled clients keep seeing the message for the first time, so the enrollment period now
+# runs through December 9, 2026 (51 days from October 20) and the end date moves to December 31, 2026. This raises the
+# exposed count from about 2,800 to about 4,200 and keeps the same 21 days of measurement after exposure.
+enrollment_period = 51
+end_date = "2026-12-31"
 
 [metrics]
 
