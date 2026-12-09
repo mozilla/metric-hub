@@ -1471,25 +1471,26 @@ Whether or not the weather widget is enabled on the New Tab.
 """
 
 [metrics.newtab_widget_engagement]
-data_source = "newtab_widget_events"
-select_expression = "COALESCE(LOGICAL_OR(is_widget_engagement), FALSE)"
+data_source = "widgets_client_daily"
+select_expression = "COALESCE(LOGICAL_OR(user_event_count > 0 OR enabled_count > 0), FALSE)"
 friendly_name = "Newtab Widget Engagement"
 type = "scalar"
 description = """
-Whether the client took any New Tab widget action other than hiding the widget container
-(`widgets_container_action` with `action_type = hide_all`) or disabling a widget
-(`widgets_enabled` with `enabled = false`). Counts actions on any widget, plus container
-controls such as resizing. Passive privacy widget impressions are excluded.
+Whether the client took any New Tab widget action other than hiding or disabling a widget:
+any `widgets_user_event` or any `widgets_enabled` event with `enabled = true`, on any widget.
+Container-level actions (`widgets_container_action`, such as resizing all widgets) are not
+included. Passive privacy widget impressions are already excluded from `widgets_client_daily`.
 """
 
 [metrics.newtab_widget_actions]
-data_source = "newtab_widget_events"
-select_expression = "COALESCE(COUNTIF(is_widget_engagement), 0)"
+data_source = "widgets_client_daily"
+select_expression = "COALESCE(SUM(user_event_count + enabled_count), 0)"
 friendly_name = "Newtab Widget Actions"
 type = "scalar"
 description = """
 Count of New Tab widget actions per client, using the same definition as
-`newtab_widget_engagement` (any widget or container action except hide and disable).
+`newtab_widget_engagement` (widget user events plus widget enables, excluding hides and
+disables).
 """
 
 [metrics.newtab_partner_widget_hide_or_disable]
@@ -2343,37 +2344,6 @@ description = 'New Tab visit aggregated to client-day level'
 friendly_name = "New Tab Clients Daily"
 client_id_column = "client_id"
 experiments_column_type = "native"
-
-[data_sources.newtab_widget_events]
-from_expression = """(
-  SELECT
-    DATE(submission_timestamp) AS submission_date,
-    client_info.client_id AS client_id,
-    metrics.uuid.legacy_telemetry_profile_group_id AS profile_group_id,
-    ping_info.experiments AS experiments,
-    e.name AS event_name,
-    mozfun.map.get_key(e.extra, 'widget_name') AS widget_name,
-    NOT (
-      (e.name = 'widgets_container_action' AND mozfun.map.get_key(e.extra, 'action_type') = 'hide_all')
-      OR (e.name = 'widgets_enabled' AND mozfun.map.get_key(e.extra, 'enabled') = 'false')
-      OR (
-        e.name = 'widgets_user_event'
-        AND mozfun.map.get_key(e.extra, 'user_action') IN ('message_impression', 'trackers_blocked_impression')
-      )
-    ) AS is_widget_engagement
-  FROM `moz-fx-data-shared-prod.firefox_desktop.newtab`, UNNEST(events) AS e
-  WHERE
-    e.category = 'newtab'
-    AND e.name IN ('widgets_user_event', 'widgets_enabled', 'widgets_container_action')
-    AND NOT `moz-fx-data-shared-prod.udf.newtab_is_noise_widget_event`(e.category, e.name, e.extra)
-)"""
-experiments_column_type = "native"
-friendly_name = "New Tab Widget Events"
-description = """
-One row per New Tab widget event (`widgets_user_event`, `widgets_enabled`,
-`widgets_container_action`) from the newtab ping, flagged as engagement or not. Reads the raw
-ping rather than `widgets_client_daily` because that table has no container actions.
-"""
 
 [data_sources.widgets_client_daily]
 from_expression = "moz-fx-data-shared-prod.firefox_desktop.widgets_client_daily"
