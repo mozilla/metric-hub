@@ -1470,6 +1470,39 @@ description = """
 Whether or not the weather widget is enabled on the New Tab.
 """
 
+[metrics.newtab_widget_engagement]
+data_source = "newtab_widget_events"
+select_expression = "COALESCE(LOGICAL_OR(is_widget_engagement), FALSE)"
+friendly_name = "Newtab Widget Engagement"
+type = "scalar"
+description = """
+Whether the client took any New Tab widget action other than hiding the widget container
+(`widgets_container_action` with `action_type = hide_all`) or disabling a widget
+(`widgets_enabled` with `enabled = false`). Counts actions on any widget, plus container
+controls such as resizing. Passive privacy widget impressions are excluded.
+"""
+
+[metrics.newtab_widget_actions]
+data_source = "newtab_widget_events"
+select_expression = "COALESCE(COUNTIF(is_widget_engagement), 0)"
+friendly_name = "Newtab Widget Actions"
+type = "scalar"
+description = """
+Count of New Tab widget actions per client, using the same definition as
+`newtab_widget_engagement` (any widget or container action except hide and disable).
+"""
+
+[metrics.newtab_partner_widget_hide_or_disable]
+data_source = "newtab_widget_events"
+select_expression = "COALESCE(LOGICAL_OR(is_partner_widget_hide_or_disable), FALSE)"
+friendly_name = "Newtab Partner Widget Hide or Disable"
+type = "scalar"
+description = """
+Whether the client disabled a partner widget (Travel, Solitaire or Horoscopes) or hid the
+whole widget container. A container hide (`hide_all`) carries no widget name, so it counts
+whenever it happens, which slightly overcounts clients who hid the container for other reasons.
+"""
+
 ########################### END OF NEW TAB METRICS ###########################
 
 [metrics.imported_bookmarks]
@@ -2307,6 +2340,49 @@ description = 'New Tab visit aggregated to client-day level'
 friendly_name = "New Tab Clients Daily"
 client_id_column = "client_id"
 experiments_column_type = "native"
+
+[data_sources.newtab_widget_events]
+from_expression = """(
+  SELECT
+    DATE(submission_timestamp) AS submission_date,
+    client_info.client_id AS client_id,
+    metrics.uuid.legacy_telemetry_profile_group_id AS profile_group_id,
+    ping_info.experiments AS experiments,
+    e.name AS event_name,
+    mozfun.map.get_key(e.extra, 'widget_name') AS widget_name,
+    (
+      (e.name = 'widgets_container_action' AND mozfun.map.get_key(e.extra, 'action_type') = 'hide_all')
+      OR (e.name = 'widgets_enabled' AND mozfun.map.get_key(e.extra, 'enabled') = 'false')
+    ) AS is_hide_or_disable,
+    NOT (
+      (e.name = 'widgets_container_action' AND mozfun.map.get_key(e.extra, 'action_type') = 'hide_all')
+      OR (e.name = 'widgets_enabled' AND mozfun.map.get_key(e.extra, 'enabled') = 'false')
+      OR (
+        e.name = 'widgets_user_event'
+        AND mozfun.map.get_key(e.extra, 'user_action') IN ('message_impression', 'trackers_blocked_impression')
+      )
+    ) AS is_widget_engagement,
+    (
+      (e.name = 'widgets_container_action' AND mozfun.map.get_key(e.extra, 'action_type') = 'hide_all')
+      OR (
+        e.name = 'widgets_enabled'
+        AND mozfun.map.get_key(e.extra, 'enabled') = 'false'
+        AND mozfun.map.get_key(e.extra, 'widget_name') IN ('travel', 'solitaire', 'horoscopes')
+      )
+    ) AS is_partner_widget_hide_or_disable
+  FROM `moz-fx-data-shared-prod.firefox_desktop.newtab`, UNNEST(events) AS e
+  WHERE
+    e.category = 'newtab'
+    AND e.name IN ('widgets_user_event', 'widgets_enabled', 'widgets_container_action')
+    AND NOT `moz-fx-data-shared-prod.udf.newtab_is_noise_widget_event`(e.category, e.name, e.extra)
+)"""
+experiments_column_type = "native"
+friendly_name = "New Tab Widget Events"
+description = """
+One row per New Tab widget event (`widgets_user_event`, `widgets_enabled`,
+`widgets_container_action`) from the newtab ping, with flags classifying each event as
+engagement, hide/disable, or a partner widget (Travel, Solitaire, Horoscopes) hide/disable.
+"""
 
 [data_sources.clients_first_seen_28_days_later]
 from_expression = """`moz-fx-data-shared-prod.telemetry.clients_first_seen_28_days_later`"""
