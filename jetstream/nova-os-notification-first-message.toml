@@ -10,114 +10,119 @@ segments = [
 
   "firefox_default_at_enrollment",
   "firefox_not_default_at_enrollment",
+
+  "lapsed_no_dau_28_days_before_enrollment",
 ]
 
 enrollment_query = """
-SELECT * FROM
-(
--- Early data shows that the 'experiments' annotation is more robust than either
--- the 'enrollment' or the 'exposure' event in background update telemetry, see
--- [Bug 1809275](https://bugzilla.mozilla.org/show_bug.cgi?id=1809275).  That
--- is, some legacy client IDs do not report 'enrollment' or 'exposure' events,
--- but do appear in `experiments` annotations.  Therefore, we use 'enrollment'
--- events as our primary enrollment indicator but also look for an 'experiments'
--- annotation.
+-- Enrollment signals: background-task 'enrollment' events, the 'experiments'
+-- annotation on background-update pings, and toast clicks in browsing telemetry
+-- (see Bug 1809275 / Bug 1804988). enrollment_date = earliest signal.
+-- In practice the 'enrollment' event part returns no rows for these
+-- experiments; enrollments come from the annotation. Kept as a fallback.
 --
--- But, some legacy client IDs that click the notification do not correspond to
--- default profile IDs reported by background update pings: these may be due to
--- multiple profiles, multiple OS-level users, or telemetry errors.  Some amount
--- of such client IDs are anticipated.  We use a browsing telemetry query for
--- these legacy client IDs.
---
--- Finally, we take the earliest of these two enrollment signals to determine
--- enrollment date. This will always be before we witness a notification click,
--- so we should not have a legacy client ID that does not have at least one
--- analysis window containing a notification click.
+-- Shared client_ids are excluded:
+--   * analysis_ids reported by more than one background-task installation
+--     (distinct client_info.client_id): one legacy client_id used by several
+--     installs (cloned images, copied profiles) is enrolled in several
+--     randomization groups;
+--   * analysis_ids seen in more than one branch: the earliest-date tie-break
+--     assigns them ~50/50 rather than the design split, over-representing them
+--     (mostly heavy users) in the smaller branch;
+--   * click-only analysis_ids with no annotated background-update ping: not
+--     default profiles, and treatment-only by construction.
+-- This removes well under 1% of units and balances pre-enrollment activity
+-- across branches.
 
-(
-SELECT
-    JSON_VALUE(metrics, '$.uuid.background_update_client_id') AS analysis_id,
-    JSON_VALUE(event_extra, '$.branch') AS branch,
-    MIN(DATE(events.submission_timestamp)) AS enrollment_date,
-    COUNT(events.submission_timestamp) AS num_enrollment_events
--- Query from events_stream because it's much more efficient than unnesting events.
-FROM `moz-fx-data-shared-prod.firefox_desktop_background_update.events_stream` events
-WHERE
-    DATE(submission_timestamp) BETWEEN
-        '{{experiment.start_date_str}}' AND
-        -- Here we can restrict to the last enrollment date range.
-        '{{experiment.last_enrollment_date_str}}'
-    AND event_category = 'nimbus_events'
-    AND event_name = 'enrollment'
-    -- The background update experiment slug is exact.
-    AND JSON_VALUE(event_extra, '$.experiment') = '{{experiment.normandy_slug}}'
-    -- This should never happen, but belt-and-braces.
-    AND JSON_VALUE(metrics, '$.uuid.background_update_client_id') IS NOT NULL
-    AND sample_id < 100
-GROUP BY analysis_id, branch
-)
+WITH enrollment_signals AS (
+  -- Background task 'enrollment' events.
+  (
+    SELECT
+      JSON_VALUE(metrics, '$.uuid.background_update_client_id') AS analysis_id,
+      JSON_VALUE(event_extra, '$.branch') AS branch,
+      MIN(DATE(events.submission_timestamp)) AS enrollment_date,
+      COUNT(events.submission_timestamp) AS num_enrollment_events
+    FROM `moz-fx-data-shared-prod.firefox_desktop_background_update.events_stream` events
+    WHERE
+      DATE(submission_timestamp) BETWEEN
+        '{{experiment.start_date_str}}' AND '{{experiment.last_enrollment_date_str}}'
+      AND event_category = 'nimbus_events'
+      AND event_name = 'enrollment'
+      AND JSON_VALUE(event_extra, '$.experiment') = '{{experiment.normandy_slug}}'
+      AND JSON_VALUE(metrics, '$.uuid.background_update_client_id') IS NOT NULL
+    GROUP BY analysis_id, branch
+  )
 
-UNION ALL
+  UNION ALL
 
-(
-SELECT
+  -- 'experiments' annotation on background-update pings (the signal that
+  -- carries essentially all enrollments).
+  (
+    SELECT
+      m.metrics.uuid.background_update_client_id AS analysis_id,
+      experiment.value.branch AS branch,
+      MIN(DATE(submission_timestamp)) AS enrollment_date,
+      1 AS num_enrollment_events
+    FROM `mozdata.firefox_desktop_background_update.background_update` AS m
+    CROSS JOIN UNNEST(ping_info.experiments) AS experiment
+    WHERE
+      DATE(submission_timestamp) BETWEEN
+        '{{experiment.start_date_str}}' AND '{{experiment.last_enrollment_date_str}}'
+      AND experiment.key = '{{experiment.normandy_slug}}'
+    GROUP BY analysis_id, branch
+  )
+
+  UNION ALL
+
+  -- Toast clicks from browsing telemetry. Can set an earlier enrollment_date
+  -- for units that also have an annotated ping; click-only units are removed
+  -- by the installs join below.
+  (
+    SELECT
+      client_id AS analysis_id,
+      SPLIT(mozfun.map.get_key(event_map_values, 'name'), ':')[SAFE_OFFSET(1)] AS branch,
+      MIN(submission_date) AS enrollment_date,
+      COUNT(submission_date) AS num_enrollment_events
+    FROM `mozdata.telemetry.events`
+    WHERE
+      submission_date BETWEEN
+        '{{experiment.start_date_str}}' AND '{{experiment.last_enrollment_date_str}}'
+      AND event_category = 'browser.launched_to_handle'
+      AND event_method = 'system_notification'
+      AND event_object = 'toast'
+      AND STARTS_WITH(mozfun.map.get_key(event_map_values, 'name'), '{{experiment.normandy_slug}}:')
+    GROUP BY analysis_id, branch
+  )
+),
+
+-- Number of background-task installations reporting each analysis_id.
+installs AS (
+  SELECT
     m.metrics.uuid.background_update_client_id AS analysis_id,
-    experiment.value.branch AS branch,
-    MIN(DATE(submission_timestamp)) AS enrollment_date,
-    -- These aren't discrete events, it makes no sense to count them.
-    1 AS num_enrollment_events
--- We need to query from the Glean `background_update` table because pre-[Bug
--- 1794053](https://bugzilla.mozilla.org/show_bug.cgi?id=1794053) (scheduled for
--- Firefox 109) we don't have the legacy client ID in
--- `mozdata.firefox_desktop_background_update.events`.
-FROM `mozdata.firefox_desktop_background_update.background_update` AS m
-CROSS JOIN
-    UNNEST(ping_info.experiments) AS experiment
-WHERE
-    -- Background update telemetry can be delayed, so we accept enrollment
-    -- _submission_ dates during the elongated enrollment period.  It's safer to
-    -- compare submission dates generated server-side than internal ping dates
-    -- generated client-side.
+    COUNT(DISTINCT m.client_info.client_id) AS n_installs
+  FROM `mozdata.firefox_desktop_background_update.background_update` AS m
+  CROSS JOIN UNNEST(ping_info.experiments) AS experiment
+  WHERE
     DATE(submission_timestamp) BETWEEN
-        '{{experiment.start_date_str}}' AND
-        '{{experiment.last_enrollment_date_str}}'
-    -- The background update experiment slug is exact.
+      '{{experiment.start_date_str}}' AND '{{experiment.last_enrollment_date_str}}'
     AND experiment.key = '{{experiment.normandy_slug}}'
-    AND sample_id < 100
-GROUP BY analysis_id, branch
+  GROUP BY analysis_id
+),
+
+-- Number of branches each analysis_id was enrolled in, across all signals.
+branches AS (
+  SELECT analysis_id, COUNT(DISTINCT branch) AS n_branches
+  FROM enrollment_signals
+  GROUP BY analysis_id
 )
 
-UNION ALL
-
-(
-SELECT
-    client_id AS analysis_id,
-    -- Post [Bug 1804988](https://bugzilla.mozilla.org/show_bug.cgi?id=1804988),
-    -- this name looks like 'slug:branch'.
-    SPLIT(mozfun.map.get_key(event_map_values, 'name'), ':')[SAFE_OFFSET(1)] AS branch,
-    MIN(submission_date) AS enrollment_date,
-    COUNT(submission_date) AS num_enrollment_events
-FROM
-    `mozdata.telemetry.events`
-WHERE
-    -- Browsing telemetry should not be delayed, but notification clicks need
-    -- not coincide with actual enrollment.
-    submission_date BETWEEN
-        '{{experiment.start_date_str}}' AND
-        '{{experiment.last_enrollment_date_str}}'
-    AND event_category = 'browser.launched_to_handle'
-    AND event_method = 'system_notification'
-    AND event_object = 'toast'
-    -- Post [Bug 1804988](https://bugzilla.mozilla.org/show_bug.cgi?id=1804988),
-    -- this name looks like 'slug:branch'.
-    AND STARTS_WITH(mozfun.map.get_key(event_map_values, 'name'), '{{experiment.normandy_slug}}:')
-    AND sample_id < 100
-GROUP BY
-    analysis_id, branch
-)
-
-)
-QUALIFY ROW_NUMBER() OVER (PARTITION BY analysis_id ORDER BY enrollment_date ASC) = 1
+SELECT s.analysis_id, s.branch, s.enrollment_date, s.num_enrollment_events
+FROM enrollment_signals s
+JOIN installs i USING (analysis_id)   -- inner join drops click-only units
+JOIN branches b USING (analysis_id)
+WHERE i.n_installs = 1
+  AND b.n_branches = 1
+QUALIFY ROW_NUMBER() OVER (PARTITION BY s.analysis_id ORDER BY s.enrollment_date ASC) = 1
 """
 
 
@@ -284,6 +289,37 @@ description = "Clients who never reported Firefox as their default browser on an
 select_expression = """COALESCE(LOGICAL_AND(NOT is_default_browser), FALSE)"""
 data_source = "client_history"
 window_start = -365
+window_end = -1
+
+
+[segments.lapsed_no_dau_28_days_before_enrollment]
+friendly_name = "Lapsed: no DAU in the 28 days before enrollment"
+description = """
+Clients with no DAU-qualifying day (is_dau) in the 28 days before enrollment
+(days -28 to -1). The recipe's lapse rule uses the default profile's targeting
+snapshot, which can be stale or missing while the client is still browsing, so
+some enrolled clients are not lapsed by the DAU definition. Read the headline
+lift on this segment alongside the full population.
+"""
+select_expression = "COUNT(submission_date) = 0"
+data_source = "dau_days_before_enrollment"
+window_start = -28
+window_end = -1
+
+[segments.data_sources.dau_days_before_enrollment]
+from_expression = """(
+  SELECT
+    client_id,
+    profile_group_id,
+    submission_date
+  FROM `mozdata.telemetry.desktop_active_users`
+  -- No is_desktop filter: any DAU-qualifying day means the client was not lapsed.
+  WHERE is_dau
+    AND submission_date BETWEEN DATE_SUB('2026-10-06', INTERVAL 28 DAY) AND '2026-10-21'
+)"""
+friendly_name = "DAU days before enrollment"
+description = "is_dau days from desktop_active_users, from 28 days before the experiment start to the last enrollment date."
+window_start = -28
 window_end = -1
 
 
