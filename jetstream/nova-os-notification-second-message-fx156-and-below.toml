@@ -18,8 +18,9 @@ enrollment_query = """
 -- Enrollment signals: background-task 'enrollment' events, the 'experiments'
 -- annotation on background-update pings, and toast clicks in browsing telemetry
 -- (see Bug 1809275 / Bug 1804988). enrollment_date = earliest signal.
--- In practice the 'enrollment' event part returns no rows for these
--- experiments; enrollments come from the annotation. Kept as a fallback.
+-- The 'enrollment' event part returned no rows for all three Nova experiments
+-- (first message, second message fx156/fx157); enrollments came from the
+-- annotation. Kept as a fallback.
 --
 -- Shared client_ids are excluded:
 --   * analysis_ids reported by more than one background-task installation
