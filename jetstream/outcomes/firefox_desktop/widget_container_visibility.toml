@@ -1,7 +1,0 @@
-friendly_name = "Widget container visibility"
-description = """
-Share of clients who remove partner widgets from view, either by disabling a partner widget
-(Travel, Solitaire, Horoscopes) or by hiding the whole widget container.
-"""
-
-[metrics.newtab_partner_widget_hide_or_disable.statistics.binomial]

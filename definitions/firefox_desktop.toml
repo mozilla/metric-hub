@@ -1493,18 +1493,16 @@ Count of New Tab widget actions per client, using the same definition as
 disables).
 """
 
-[metrics.newtab_partner_widget_hide_or_disable]
+[metrics.newtab_widget_hide_or_disable]
 data_source = "widgets_client_daily"
-select_expression = """COALESCE(LOGICAL_OR(
-  widget_name IN ('travel', 'solitaire', 'horoscopes') AND disabled_count > 0
-), FALSE)"""
-friendly_name = "Newtab Partner Widget Hide or Disable"
+select_expression = "COALESCE(LOGICAL_OR(disabled_count > 0), FALSE)"
+friendly_name = "Newtab Widget Hide or Disable"
 type = "scalar"
 description = """
-Whether the client hid or disabled a partner widget (Travel, Solitaire or Horoscopes).
-Hiding the whole widget container (`hide_all`) sends a `widgets_enabled` event with
-`enabled = false` for each active widget, so container hides that remove a partner widget
-are counted through `disabled_count`.
+Whether the client hid the widget container or disabled any individual New Tab widget.
+Hiding the container (`hide_all`) sends a `widgets_enabled` event with `enabled = false`
+for each active widget, so container hides are counted through `disabled_count` along with
+individual widget disables.
 """
 
 ########################### END OF NEW TAB METRICS ###########################
