@@ -17,6 +17,7 @@
 #   2. CUPED (7-day pre-enrollment covariate) on it, as the sizing assumed.
 #   3. A custom exposure signal, because the feature sends no Nimbus exposure event.
 #   4. A guardrail on dnsNotFound error pages seen per client (added 2026-12-10).
+#   5. Two secondary "any SAP search" metrics, with and without CTA searches (added 2026-12-11).
 #
 # Sizing: +2% search volume among exposed clients at 80% power needs ~32K exposed /
 # ~300K enrolled per branch on the exposures basis.
@@ -186,12 +187,44 @@ description = "All dnsNotFound error page loads, one row per load (any frame / c
 #   (95% CI -0.83% to -0.17%) vs control; analysis repo,
 #   investigations/error_page_search_cta_sizing/reports/error_page_guardrail_offline.md.
 #
+# sap_clients_incl_errorpage / sap_clients_excl_errorpage are SECONDARY (added
+#   2026-12-11). They ask whether the CTA changes how many people search at all, not
+#   just how much. Both use the same legacy table as the primary metric:
+#     incl = any SAP or `unknown` search (CTA searches land in `unknown`), i.e. the
+#            share-of-clients version of search_count_incl_errorpage;
+#     excl = any SAP search, which cannot see CTA searches, i.e. the share-of-clients
+#            version of the default search_count.
+#   Read together: incl up with excl flat means the CTA brings in searching that
+#   would not otherwise happen; excl down means it replaces searches people would
+#   have made anyway through other access points.
+#   Monetized-search cannibalization is covered by the Desktop defaults
+#   (tagged_search_count, tagged_follow_on_search_count, searches_with_ads,
+#   ad_clicks), so nothing extra is defined for it here.
+#
 # Intervals: weekly (the sizing is for week 1) and overall.
 # ---------------------------------------------------------------------------------
 [metrics]
-weekly = ["search_count_incl_errorpage", "search_count_glean", "dnsnotfound_error_pages"]
-overall = ["search_count_incl_errorpage", "search_count_glean", "dnsnotfound_error_pages"]
-preenrollment_weekly = ["search_count_incl_errorpage", "search_count_glean", "dnsnotfound_error_pages"]
+weekly = [
+  "search_count_incl_errorpage",
+  "search_count_glean",
+  "dnsnotfound_error_pages",
+  "sap_clients_incl_errorpage",
+  "sap_clients_excl_errorpage",
+]
+overall = [
+  "search_count_incl_errorpage",
+  "search_count_glean",
+  "dnsnotfound_error_pages",
+  "sap_clients_incl_errorpage",
+  "sap_clients_excl_errorpage",
+]
+preenrollment_weekly = [
+  "search_count_incl_errorpage",
+  "search_count_glean",
+  "dnsnotfound_error_pages",
+  "sap_clients_incl_errorpage",
+  "sap_clients_excl_errorpage",
+]
 
 [metrics.search_count_incl_errorpage]
 friendly_name = "SAP searches incl. error-page CTA"
@@ -229,10 +262,46 @@ pages. Enrollments basis only.
 select_expression = "COALESCE(SUM(n_dnsnotfound_loads), 0)"
 data_source = "dnsnotfound_loads"
 analysis_bases = ["enrollments"]
-category = "error_pages"
 type = "scalar"
 
 [metrics.dnsnotfound_error_pages.statistics.linear_model_mean]
 drop_highest = 0.005
 [metrics.dnsnotfound_error_pages.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.sap_clients_incl_errorpage]
+friendly_name = "Any search incl. error-page CTA"
+description = """
+Secondary metric for the error-page search CTA experiment. Share of clients with at
+least one SAP search, counting searches launched from the error-page CTA (which land
+in the legacy `unknown` column). Compare with "Any SAP search excl. error-page CTA"
+to see whether the CTA brings in new searching or replaces searches people would have
+made anyway.
+"""
+select_expression = "CAST(COALESCE(SUM(sap), 0) + COALESCE(SUM(`unknown`), 0) > 0 AS INT64)"
+data_source = "search_clients_engines_sources_daily"
+analysis_bases = ["enrollments", "exposures"]
+type = "scalar"
+
+[metrics.sap_clients_incl_errorpage.statistics.linear_model_mean]
+drop_highest = 0.005
+[metrics.sap_clients_incl_errorpage.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.sap_clients_excl_errorpage]
+friendly_name = "Any SAP search excl. error-page CTA"
+description = """
+Secondary metric for the error-page search CTA experiment. Share of clients with at
+least one standard SAP search; searches launched from the error-page CTA are not
+counted. A drop in treatment would mean the CTA is replacing searches people would
+otherwise have made through other access points.
+"""
+select_expression = "CAST(COALESCE(SUM(sap), 0) > 0 AS INT64)"
+data_source = "search_clients_engines_sources_daily"
+analysis_bases = ["enrollments", "exposures"]
+type = "scalar"
+
+[metrics.sap_clients_excl_errorpage.statistics.linear_model_mean]
+drop_highest = 0.005
+[metrics.sap_clients_excl_errorpage.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
