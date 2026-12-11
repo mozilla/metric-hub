@@ -19,6 +19,7 @@ class Aggregation(StrEnum):
     SUM_WHERE = "sum_where"
     COUNT = "count"
     COUNT_WHERE = "count_where"
+    COUNT_DAYS = "count_days"
     ANY = "any"
     RECENCY_WITHIN = "recency_within"
     RATIO = "ratio"
@@ -63,6 +64,7 @@ LIST_OPERATORS = {Operator.IN}
 COLUMN_AGGREGATIONS = {Aggregation.SUM, Aggregation.COUNT, Aggregation.RECENCY_WITHIN}
 CONDITION_AGGREGATIONS = {Aggregation.COUNT_WHERE, Aggregation.ANY}
 VALUE_AND_CONDITION_AGGREGATIONS = {Aggregation.SUM_WHERE}
+DATE_COLUMN_AGGREGATIONS = {Aggregation.COUNT_DAYS}
 BINARY_AGGREGATIONS = {Aggregation.ANY, Aggregation.RECENCY_WITHIN}
 
 KEEP_NULLS_AGGREGATIONS = {Aggregation.SUM, Aggregation.SUM_WHERE, Aggregation.ANY}
@@ -336,6 +338,12 @@ def aggregation_select_expression(
         expression = f"COUNT({column_text})"
     elif aggregation == Aggregation.COUNT_WHERE:
         expression = f"COUNTIF({predicate})"
+    elif aggregation == Aggregation.COUNT_DAYS:
+        expression = (
+            f"COUNT(DISTINCT IF({predicate}, {column_text}, NULL))"
+            if predicate
+            else f"COUNT(DISTINCT {column_text})"
+        )
     elif aggregation == Aggregation.ANY:
         expression = f"LOGICAL_OR({predicate})" if keep_nulls else macro_call("agg_any", predicate)
         is_boolean = True
@@ -409,6 +417,12 @@ def aggregation_bucketed(
         bucket_aggregate = f"COUNT({column_text})"
     elif aggregation == Aggregation.COUNT_WHERE:
         bucket_aggregate = f"COUNTIF({predicate})"
+    elif aggregation == Aggregation.COUNT_DAYS:
+        bucket_aggregate = (
+            f"COUNT(DISTINCT IF({predicate}, {column_text}, NULL))"
+            if predicate
+            else f"COUNT(DISTINCT {column_text})"
+        )
     elif aggregation == Aggregation.ANY:
         bucket_aggregate = f"COUNTIF({predicate})"
         finalize = f"CAST({COMBINED} > 0 AS INT64)"

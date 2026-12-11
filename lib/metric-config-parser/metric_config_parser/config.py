@@ -37,6 +37,7 @@ from .nimbus import (
     NimbusSpec,
 )
 from .outcome import OutcomeSpec
+from .project import ProjectConfiguration
 from .sql import generate_data_source_sql, generate_metrics_sql
 from .util import TemporaryDirectory, normalize_sql
 
@@ -303,16 +304,20 @@ class NimbusConfig:
                 self._validate_ratio_metric(name, metric, configs)
                 continue
             data_source = metric.data_source.name if metric.data_source else None
-            if (
-                data_source is None
-                or configs.get_nimbus_data_source_definition(data_source, self.app_name) is None
-            ):
+            data_source_definition = (
+                configs.get_nimbus_data_source_definition(data_source, self.app_name)
+                if data_source is not None
+                else None
+            )
+            if data_source_definition is None:
                 raise ValueError(
                     f"Metric '{name}' in {self.path} references "
                     f"data source '{data_source}', which is not defined in "
                     f"{DEFINITIONS_DIR}/{self.app_name}.toml, under {NIMBUS_DIR}/ for "
                     f"{self.app_name}, or in a Jetstream outcome for {self.app_name}"
                 )
+            if metric.aggregation == Aggregation.COUNT_DAYS:
+                self._validate_count_days_metric(name, metric, data_source_definition, configs)
 
         for other in configs.nimbus_configs:
             if other.app_name != self.app_name:
@@ -353,6 +358,23 @@ class NimbusConfig:
                     f"Metric '{name}' in {self.path} has {role} '{component_name}', which is "
                     "itself a ratio"
                 )
+
+    def _validate_count_days_metric(
+        self,
+        name: str,
+        metric: MetricDefinition,
+        data_source_definition: DataSourceDefinition,
+        configs: "ConfigCollection",
+    ) -> None:
+        resolved_data_source = data_source_definition.resolve(
+            DefinitionSpec(), ProjectConfiguration(app_name=self.app_name), configs
+        )
+        if metric.column != resolved_data_source.submission_date_column:
+            raise ValueError(
+                f"Metric '{name}' in {self.path} has aggregation 'count_days', so column must "
+                f"equal the data source's submission_date_column "
+                f"('{resolved_data_source.submission_date_column}'), not '{metric.column}'"
+            )
 
 
 def is_nimbus_definition(path: Path) -> bool:

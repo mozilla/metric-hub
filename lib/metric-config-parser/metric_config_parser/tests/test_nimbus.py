@@ -441,6 +441,7 @@ class TestAggregationFieldRejections:
             ({"select_expression": "SUM(a)", "column": "a"}, "require aggregation"),
             ({"aggregation": "sum"}, "requires a column"),
             ({"aggregation": "count"}, "requires a column"),
+            ({"aggregation": "count_days"}, "requires a column"),
             ({"aggregation": "recency_within", "within_days": 3}, "requires a column"),
             (
                 {"aggregation": "sum", "column": "a", "where": [{"column": "b"}]},
@@ -850,6 +851,58 @@ class TestRatioFields:
             )
 
         assert exc_info.group_contains(ValueError, match="ratio does not take")
+
+
+class TestCountDaysFields:
+    def test_parses_count_days(self):
+        metric = parse_metric(aggregation="count_days", column="submission_date")
+
+        assert metric.aggregation == Aggregation.COUNT_DAYS
+        assert metric.column == "submission_date"
+        assert metric.where == []
+        assert metric.select_expression_from_aggregation == "COUNT(DISTINCT submission_date)"
+
+    def test_count_days_accepts_where(self):
+        metric = parse_metric(
+            aggregation="count_days",
+            column="submission_date",
+            where=[{"column": "a", "op": ">", "value": 0}],
+        )
+
+        assert metric.select_expression_from_aggregation == (
+            "COUNT(DISTINCT IF(a > 0, submission_date, NULL))"
+        )
+
+    def test_count_days_requires_a_column(self):
+        with pytest.raises(ClassValidationError) as exc_info:
+            parse_metric(aggregation="count_days")
+
+        assert exc_info.group_contains(ValueError, match="requires a column")
+
+    def test_validate_accepts_count_days_matching_submission_date_column(self, tmp_path):
+        shutil.copytree(FIXTURE_DIR / "definitions", tmp_path / "definitions")
+        write_nimbus(
+            tmp_path,
+            '[metrics.search_days]\ndata_source = "clients_daily"\n'
+            'aggregation = "count_days"\ncolumn = "submission_date"\n',
+        )
+        entity = entity_from_path(tmp_path / NIMBUS_DEFINITIONS_DIR / "firefox_desktop.toml")
+        collection = LocalConfigCollection.from_local_path(tmp_path)
+
+        entity.validate(collection)
+
+    def test_validate_raises_on_count_days_column_not_submission_date_column(self, tmp_path):
+        shutil.copytree(FIXTURE_DIR / "definitions", tmp_path / "definitions")
+        write_nimbus(
+            tmp_path,
+            '[metrics.search_days]\ndata_source = "clients_daily"\n'
+            'aggregation = "count_days"\ncolumn = "search_date"\n',
+        )
+        entity = entity_from_path(tmp_path / NIMBUS_DEFINITIONS_DIR / "firefox_desktop.toml")
+        collection = LocalConfigCollection.from_local_path(tmp_path)
+
+        with pytest.raises(ValueError, match="submission_date_column"):
+            entity.validate(collection)
 
 
 class TestNimbusSpec:

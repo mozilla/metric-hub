@@ -24,6 +24,7 @@ from . import AnalysisUnit
 from .aggregation import (
     COLUMN_AGGREGATIONS,
     CONDITION_AGGREGATIONS,
+    DATE_COLUMN_AGGREGATIONS,
     DEFAULT_KEEP_NULLS,
     KEEP_NULLS_AGGREGATIONS,
     MAX_WITHIN_DAYS,
@@ -280,9 +281,11 @@ class MetricDefinition:
             )
 
     def _validate_non_ratio_aggregation(self, context: str) -> None:
-        if (
-            self.aggregation
-            not in COLUMN_AGGREGATIONS | CONDITION_AGGREGATIONS | VALUE_AND_CONDITION_AGGREGATIONS
+        if self.aggregation not in (
+            COLUMN_AGGREGATIONS
+            | CONDITION_AGGREGATIONS
+            | VALUE_AND_CONDITION_AGGREGATIONS
+            | DATE_COLUMN_AGGREGATIONS
         ):
             raise ValueError(f"{context}: unknown aggregation '{self.aggregation}'")
         if self.column is not None:
@@ -296,6 +299,9 @@ class MetricDefinition:
         elif self.aggregation in VALUE_AND_CONDITION_AGGREGATIONS:
             if self.column is None or not self.where:
                 raise ValueError(f"{context}: '{self.aggregation}' requires both column and where")
+        elif self.aggregation in DATE_COLUMN_AGGREGATIONS:
+            if self.column is None:
+                raise ValueError(f"{context}: '{self.aggregation}' requires a column")
         elif (self.column is None) == (not self.where):
             raise ValueError(
                 f"{context}: '{self.aggregation}' requires exactly one of column or where"
