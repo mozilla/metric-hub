@@ -105,7 +105,7 @@ types-protobuf==7.35.1.20261122
     # via mozilla-metric-config-parser
 types-pytz==2026.6.0.20261202
     # via mozilla-metric-config-parser
-types-pyyaml==6.0.12.20261113
+types-pyyaml==6.0.12.20261122
     # via mozilla-metric-config-parser
 types-requests==2.33.0.20261030
     # via mozilla-metric-config-parser
