@@ -18,12 +18,19 @@
 #   3. A custom exposure signal, because the feature sends no Nimbus exposure event.
 #   4. A guardrail on dnsNotFound error pages seen per client (added 2026-12-10).
 #   5. Two secondary "any SAP search" metrics, with and without CTA searches (added 2026-12-11).
+#   6. Segments by search activity in the 28 days before enrollment (added 2026-12-11).
 #
 # Sizing: +2% search volume among exposed clients at 80% power needs ~32K exposed /
 # ~300K enrolled per branch on the exposures basis.
 
 [experiment]
 # end_date / enrollment_period are taken from Experimenter.
+# Pre-enrollment search-activity segments (added 2026-12-11), defined at the bottom.
+segments = [
+  "pre_enrollment_low_sap_searchers",
+  "pre_enrollment_high_sap_searchers",
+  "pre_enrollment_non_sap_searchers",
+]
 
 # ---------------------------------------------------------------------------------
 # EXPOSURE SIGNAL
@@ -305,3 +312,68 @@ type = "scalar"
 drop_highest = 0.005
 [metrics.sap_clients_excl_errorpage.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
+
+# ---------------------------------------------------------------------------------
+# SEGMENTS (added 2026-12-11)
+#
+# Splits results by how much each client searched in the 28 days before enrollment,
+# to see whether the CTA's effect on search differs between people who rarely search
+# and people who search a lot. Copied unchanged in logic from
+# jetstream/enhanced-new-tab-search.toml.
+#   * They count Glean SAP searches (search_clients_daily_glean), which include
+#     source = 'errorpage'. That does not matter here: the window ends the day before
+#     enrollment, before an enrolled client could have used the CTA.
+#   * The three segments cover clients active (any baseline ping) in those 28 days.
+#     Clients with no activity in the window, e.g. very new profiles, are in none of
+#     them, so the segment counts will not add up to the full population.
+# ---------------------------------------------------------------------------------
+[segments]
+
+[segments.pre_enrollment_low_sap_searchers]
+friendly_name = "Pre-enrollment low SAP searchers"
+description = "Clients with between one and 10 SAP searches in the 28 days before enrollment."
+select_expression = "COALESCE(SUM(sap_searches), 0) BETWEEN 1 AND 10"
+data_source = "pre_enrollment_activity"
+
+[segments.pre_enrollment_high_sap_searchers]
+friendly_name = "Pre-enrollment high SAP searchers"
+description = "Clients with more than 10 SAP searches in the 28 days before enrollment."
+select_expression = "COALESCE(SUM(sap_searches), 0) > 10"
+data_source = "pre_enrollment_activity"
+
+[segments.pre_enrollment_non_sap_searchers]
+friendly_name = "Pre-enrollment non-SAP searchers"
+description = "Clients active in the 28 days before enrollment with no SAP searches."
+select_expression = "COALESCE(SUM(sap_searches), 0) = 0"
+data_source = "pre_enrollment_activity"
+
+[segments.data_sources.pre_enrollment_activity]
+from_expression = """(
+    WITH sap AS (
+      -- grain is client x day x engine x partner code x source; roll up to client x day
+      SELECT
+        client_id,
+        submission_date,
+        SUM(sap_counts_total) AS sap_searches
+      FROM
+        `mozdata.search.search_clients_daily_glean`
+      GROUP BY
+        client_id,
+        submission_date
+    )
+    SELECT
+      -- desktop enrollments are keyed on the legacy client id
+      bcd.legacy_telemetry_client_id AS client_id,
+      -- experiment is randomized on group_id, so Jetstream joins on this
+      bcd.profile_group_id,
+      bcd.submission_date,
+      sap.sap_searches
+    FROM
+      `mozdata.firefox_desktop.baseline_clients_daily` AS bcd
+    LEFT JOIN
+      sap
+      USING (client_id, submission_date)
+)"""
+# Days relative to enrollment: the 28 days before enrollment day.
+window_start = -28
+window_end = -1
