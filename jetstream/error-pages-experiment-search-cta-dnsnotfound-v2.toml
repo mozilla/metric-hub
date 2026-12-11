@@ -255,8 +255,8 @@ period = "preenrollment_week"
 [metrics.dnsnotfound_error_pages]
 friendly_name = "dnsNotFound error pages (guardrail)"
 description = """
-Number of "we can't find that site" (dnsNotFound) error pages a client loaded, of any
-kind. Guardrail: checks that the search CTA does not lead people to hit more of these
+Number of dnsNotFound error pages (the page shown when a site address cannot be
+found) a client loaded, of any kind. Guardrail: checks that the search CTA does not lead people to hit more of these
 pages. Enrollments basis only.
 """
 select_expression = "COALESCE(SUM(n_dnsnotfound_loads), 0)"
@@ -274,7 +274,7 @@ friendly_name = "Any search incl. error-page CTA"
 description = """
 Secondary metric for the error-page search CTA experiment. Share of clients with at
 least one SAP search, counting searches launched from the error-page CTA (which land
-in the legacy `unknown` column). Compare with "Any SAP search excl. error-page CTA"
+in the legacy `unknown` column). Compare with sap_clients_excl_errorpage
 to see whether the CTA brings in new searching or replaces searches people would have
 made anyway.
 """
