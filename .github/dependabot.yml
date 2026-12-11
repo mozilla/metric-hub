@@ -16,6 +16,11 @@ updates:
   schedule:
     interval: weekly
   open-pull-requests-limit: 99
+  # mcp 2.x removes the Server decorators that server.py uses, so a major bump fails at import.
+  # Take it as a deliberate port instead. 1.x security fixes still arrive as minor bumps.
+  ignore:
+    - dependency-name: "mcp"
+      update-types: ["version-update:semver-major"]
   groups:
     minor-and-patch:
       patterns: ["*"]
