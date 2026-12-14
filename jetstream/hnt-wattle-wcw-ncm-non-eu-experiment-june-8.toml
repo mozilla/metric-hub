@@ -1,1 +1,47 @@
+# Custom Jetstream config for HNT Wattle / WCW-NCM-non-EU Experiment, June 8
+# Treatments turn on large New Tab widgets (lists, timer, clocks; sports in wcw-large)
+# and show a widgets callout. These metrics measure widget use and rejection.
 
+[experiment]
+
+[data_sources.widgets_daily]
+from_expression = "moz-fx-data-shared-prod.firefox_desktop.widgets_client_daily"
+client_id_column = "client_id"
+experiments_column_type = "native"
+friendly_name = "Widgets Client Daily"
+description = "New Tab widget activity, one row per client, widget and size per day"
+
+[metrics]
+weekly = ["widget_engagement", "widget_actions", "widget_hide_or_disable"]
+overall = ["widget_engagement", "widget_actions", "widget_hide_or_disable"]
+
+# Did the user interact with or turn on any widget?
+[metrics.widget_engagement]
+data_source = "widgets_daily"
+select_expression = "COALESCE(LOGICAL_OR(user_event_count > 0 OR enabled_count > 0), FALSE)"
+friendly_name = "Widget Engagement"
+description = "Whether the user interacted with or turned on any New Tab widget"
+bigger_is_better = true
+
+[metrics.widget_engagement.statistics.binomial]
+
+# How many widget actions per user?
+[metrics.widget_actions]
+data_source = "widgets_daily"
+select_expression = "COALESCE(SUM(user_event_count + enabled_count), 0)"
+friendly_name = "Widget Actions"
+description = "Number of New Tab widget interactions and enables per user"
+bigger_is_better = true
+
+[metrics.widget_actions.statistics.bootstrap_mean]
+drop_highest = 0.005
+
+# Did the user hide the widgets or turn any off?
+[metrics.widget_hide_or_disable]
+data_source = "widgets_daily"
+select_expression = "COALESCE(LOGICAL_OR(disabled_count > 0), FALSE)"
+friendly_name = "Widget Hide or Disable"
+description = "Whether the user hid the widget area or turned off any New Tab widget"
+bigger_is_better = false
+
+[metrics.widget_hide_or_disable.statistics.binomial]
