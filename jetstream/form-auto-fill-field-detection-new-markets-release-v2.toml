@@ -1,0 +1,106 @@
+# form-auto-fill-field-detection-new-markets-release-v2
+#
+# New-markets release field-detection experiment, v2 (control | local-ml-two-head),
+# launched 2026-12-11. Follow-up to form-auto-fill-field-detection-new-markets-release;
+# same metrics and statistics.
+#
+# The eight form autofill metrics and the `form_autofill_forms` data source they
+# read from are defined in definitions/firefox_desktop.toml, so this experiment
+# and form-autofill-ml share one implementation.
+#
+# Nimbus randomizes this experiment on group_id, so analysis runs on
+# profile_group_id; no analysis_unit override is needed because
+# `form_autofill_forms` exposes profile_group_id alongside client_id.
+#
+# enrollment_period and end_date are deliberately omitted so the Nimbus values
+# apply (per metric-hub review feedback on PR #1401).
+
+[metrics]
+weekly = [
+  "form_autofill_address_fields_filled",
+  "form_autofill_address_fields_modified",
+  "form_autofill_address_fields_net_kept",
+  "form_autofill_credit_card_fields_filled",
+  "form_autofill_credit_card_fields_modified",
+  "form_autofill_credit_card_fields_net_kept",
+  "form_autofill_address_form_submissions",
+  "form_autofill_credit_card_form_submissions",
+]
+overall = [
+  "form_autofill_address_fields_filled",
+  "form_autofill_address_fields_modified",
+  "form_autofill_address_fields_net_kept",
+  "form_autofill_credit_card_fields_filled",
+  "form_autofill_credit_card_fields_modified",
+  "form_autofill_credit_card_fields_net_kept",
+  "form_autofill_address_form_submissions",
+  "form_autofill_credit_card_form_submissions",
+]
+# Requested for the pre-enrollment week as well, so the statistics below can
+# covariate-adjust on each group's own prior autofill behaviour.
+preenrollment_weekly = [
+  "form_autofill_address_fields_filled",
+  "form_autofill_address_fields_modified",
+  "form_autofill_address_fields_net_kept",
+  "form_autofill_credit_card_fields_filled",
+  "form_autofill_credit_card_fields_modified",
+  "form_autofill_credit_card_fields_net_kept",
+  "form_autofill_address_form_submissions",
+  "form_autofill_credit_card_form_submissions",
+]
+
+# Statistics: these are zero-inflated, long-tailed per-client counts, so report
+# the mean plus the full distribution (deciles).
+#
+# Clipping (drop_highest) differs by metric type:
+# - The six *_fields_* metrics are NOT clipped. 92-99.9% of clients have zero,
+#   so the 99.5th percentile is often 0: a 0.5% top clip then zeroes every value
+#   and Jetstream skips linear_model_mean ("outlier clipping results in all
+#   zeroes"). Where it isn't 0, it still trims a large share of the clients who
+#   used autofill at all (e.g. ~7% of the non-zero clients for US
+#   address_fields_filled). Read these means alongside the deciles.
+# - The two *_form_submissions metrics keep a 0.5% top clip
+#   (drop_highest = 0.005, explicit because the default has been 0.0% since
+#   2026-11-19). They are 62-87% zero with real heavy tails.
+
+[metrics.form_autofill_address_fields_filled.statistics.linear_model_mean]
+[metrics.form_autofill_address_fields_filled.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+[metrics.form_autofill_address_fields_filled.statistics.deciles]
+
+[metrics.form_autofill_address_fields_modified.statistics.linear_model_mean]
+[metrics.form_autofill_address_fields_modified.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+[metrics.form_autofill_address_fields_modified.statistics.deciles]
+
+[metrics.form_autofill_address_fields_net_kept.statistics.linear_model_mean]
+[metrics.form_autofill_address_fields_net_kept.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+[metrics.form_autofill_address_fields_net_kept.statistics.deciles]
+
+[metrics.form_autofill_credit_card_fields_filled.statistics.linear_model_mean]
+[metrics.form_autofill_credit_card_fields_filled.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+[metrics.form_autofill_credit_card_fields_filled.statistics.deciles]
+
+[metrics.form_autofill_credit_card_fields_modified.statistics.linear_model_mean]
+[metrics.form_autofill_credit_card_fields_modified.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+[metrics.form_autofill_credit_card_fields_modified.statistics.deciles]
+
+[metrics.form_autofill_credit_card_fields_net_kept.statistics.linear_model_mean]
+[metrics.form_autofill_credit_card_fields_net_kept.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+[metrics.form_autofill_credit_card_fields_net_kept.statistics.deciles]
+
+[metrics.form_autofill_address_form_submissions.statistics.linear_model_mean]
+drop_highest = 0.005
+[metrics.form_autofill_address_form_submissions.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+[metrics.form_autofill_address_form_submissions.statistics.deciles]
+
+[metrics.form_autofill_credit_card_form_submissions.statistics.linear_model_mean]
+drop_highest = 0.005
+[metrics.form_autofill_credit_card_form_submissions.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+[metrics.form_autofill_credit_card_form_submissions.statistics.deciles]
