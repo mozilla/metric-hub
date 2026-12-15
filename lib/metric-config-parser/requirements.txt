@@ -960,9 +960,9 @@ markupsafe==3.0.4 \
     # via
     #   -r requirements.in
     #   jinja2
-mozilla-nimbus-schemas==3007.0.0 \
-    --hash=sha256:442025787e3290e3f896b6e4ae93717ac29c040600949e6ceffb9d9518430918 \
-    --hash=sha256:f10878e5da1eb48ed8782c56b5b63fb32eff42abc0fa8e9a7ebc4e502ea32d7a
+mozilla-nimbus-schemas==3008.0.0 \
+    --hash=sha256:4eb051a5cd7f31940e2752280287b4dbb4d7430f51ffe8415b4de1e8d42d7153 \
+    --hash=sha256:ae5f837d4bf9bf5d915fd2d598d25ac9102f609c369013dc708b63da0afbcc13
     # via -r requirements.in
 mypy==2.4.1 \
     --hash=sha256:01b7718552d017f88d1151f3cc9d6556d778a90bd58060a2c3d87d070f9099fb \
