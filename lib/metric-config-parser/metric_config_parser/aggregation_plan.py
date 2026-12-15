@@ -25,20 +25,23 @@ from .project import ProjectConfiguration
 class AggregationSource:
     data_source: str
     from_expression: str
-    from_expression_template: str
-    default_dataset: str | None
     client_id_column: str
     group_id_column: str
     analysis_units: tuple[str, ...]
     submission_date_column: str
     columns: tuple[str, ...]
+    from_expression_template: str | None = None
+    default_dataset: str | None = None
 
     def from_expr_for(self, dataset: str | None) -> str:
         """Renders ``from_expression_template`` for the given dataset.
 
         Falls back to ``default_dataset`` when ``dataset`` is None. A source with
-        no ``{dataset}`` placeholder renders to its ``from_expression`` unchanged.
+        no ``{dataset}`` placeholder, or no ``from_expression_template`` at all,
+        renders to its ``from_expression`` unchanged.
         """
+        if self.from_expression_template is None:
+            return self.from_expression
         return render_from_expr_for_dataset(
             self.data_source, self.from_expression_template, self.default_dataset, dataset
         )

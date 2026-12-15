@@ -862,6 +862,9 @@ each requested name with `get_nimbus_metric_definition`, and returns an `Aggrega
   `default_dataset`, and `AggregationSource.from_expr_for(dataset)` renders the source for
   any other dataset, falling back to `default_dataset` when `dataset` is `None`. A source with no
   `{dataset}` placeholder renders to `from_expression` unchanged for any dataset.
+  `from_expression_template` and `default_dataset` both default to `None`, so an `AggregationSource`
+  built without them (as any existing caller does) still works: `from_expr_for` falls back to
+  `from_expression` unchanged whenever `from_expression_template` is `None`.
 - `metrics`: one `AggregationMetric` per resolved name, keyed by metric name. Carries the data
   source name, the `BucketedAggregation`, the window fields, `is_binary` (true for `any`,
   `recency_within`, or any metric with a `threshold`, the same rule used to validate

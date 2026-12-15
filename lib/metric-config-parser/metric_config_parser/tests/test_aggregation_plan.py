@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from metric_config_parser.aggregation import Combine
-from metric_config_parser.aggregation_plan import aggregation_plan
+from metric_config_parser.aggregation_plan import AggregationSource, aggregation_plan
 from metric_config_parser.config import LocalConfigCollection
 
 TEST_DIR = Path(__file__).parent
@@ -631,3 +631,17 @@ class TestConditionOperatorSource:
         assert source.default_dataset is None
         assert source.from_expr_for(None) == source.from_expression
         assert source.from_expr_for("some_other_dataset") == source.from_expression
+
+    def test_a_source_built_without_the_dataset_fields_still_renders(self):
+        source = AggregationSource(
+            data_source="clients_daily",
+            from_expression="mozdata.telemetry.clients_daily",
+            client_id_column="client_id",
+            group_id_column="profile_group_id",
+            analysis_units=("client_id", "profile_group_id"),
+            submission_date_column="submission_date",
+            columns=("active_hours_sum",),
+        )
+
+        assert source.from_expr_for(None) == source.from_expression
+        assert source.from_expr_for("x") == source.from_expression
