@@ -12,12 +12,12 @@ authors = [
     {name = "Mozilla Corporation", email = "fx-data-dev@mozilla.org"}
 ]
 dependencies = [
-    # Pinned for reproducible builds and to patch known CVEs (1.18.0 was
-    # affected by CVE-2025-66416 / CVE-2026-52869 / CVE-2026-59950). Some
-    # intermediate 1.19-1.2x releases changed the low-level Server API and
-    # broke the build; 1.28.1 restores the list_tools/call_tool decorators
-    # this server uses. Bump deliberately via dependabot PR + CI.
-    "mcp==2.2.0",
+    # Pinned to the latest 1.x for reproducible builds. 1.30.0 fixes the known
+    # CVEs in earlier 1.x releases, including the missing request body size
+    # limit (CVE-2026-109527). 2.x removes the list_tools/call_tool decorators
+    # this server uses, so server.py fails to import on it. Move to 2.x only
+    # with a port of server.py.
+    "mcp==1.30.0",
     "mozilla-metric-config-parser>=2024.11.1",
     "attrs>=23.0.0",
     "cattrs>=23.0.0",
@@ -31,6 +31,7 @@ dependencies = [
 dev = [
     "pytest>=7.0.0",
     "pytest-asyncio>=0.21.0",
+    "pytest-timeout>=2.0.0",
     "ruff>=0.1.0",
     "mypy>=1.0.0",
 ]
@@ -58,6 +59,8 @@ ignore = []
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# A regression that opens an SSE stream would otherwise hang the test run forever.
+timeout = 60
 
 [tool.mypy]
 python_version = "3.11"

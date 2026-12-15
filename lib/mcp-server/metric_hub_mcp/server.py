@@ -553,10 +553,10 @@ async def main() -> None:
         await app.run(read_stream, write_stream, app.create_initialization_options())
 
 
-async def run_http_server(host: str = "0.0.0.0", port: int = 8080) -> None:
-    """Run the MCP server with both Streamable HTTP and SSE transports.
+def build_http_app():
+    """Build the Starlette app with both Streamable HTTP and SSE transports.
 
-    Streamable HTTP is mounted at ``/mcp`` in stateless mode.
+    Streamable HTTP is served at ``/mcp/`` in stateless mode, POST only.
 
     The legacy SSE transport (``GET /sse`` + ``POST /messages/``) is kept for
     backwards compatibility.
@@ -570,7 +570,6 @@ async def run_http_server(host: str = "0.0.0.0", port: int = 8080) -> None:
     from starlette.middleware import Middleware
     from starlette.middleware.cors import CORSMiddleware
     from starlette.routing import Mount, Route
-    import uvicorn
 
     sse = SseServerTransport("/messages/")
 
@@ -586,8 +585,10 @@ async def run_http_server(host: str = "0.0.0.0", port: int = 8080) -> None:
         stateless=True,
     )
 
-    async def handle_streamable_http(scope, receive, send) -> None:
-        await session_manager.handle_request(scope, receive, send)
+    class StreamableHTTPApp:
+        # A class instance, not a function, so Route passes the raw ASGI call through.
+        async def __call__(self, scope, receive, send) -> None:
+            await session_manager.handle_request(scope, receive, send)
 
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncIterator[None]:
@@ -610,9 +611,13 @@ async def run_http_server(host: str = "0.0.0.0", port: int = 8080) -> None:
         )
     ]
 
-    starlette_app = Starlette(
+    return Starlette(
         routes=[
-            Mount("/mcp", app=handle_streamable_http),
+            # POST only. Any other method gets 405. A GET would open a standalone SSE stream,
+            # which in stateless mode never carries a message, but the SDK holds it open until
+            # Cloud Run's request timeout and clients reopen it at once, so idle clients fill the
+            # concurrency slots. The MCP spec allows 405 here, and clients then use POST only.
+            Route("/mcp/", endpoint=StreamableHTTPApp(), methods=["POST"]),
             Route("/sse", endpoint=handle_sse),
             Mount("/messages/", app=sse.handle_post_message),
         ],
@@ -620,11 +625,16 @@ async def run_http_server(host: str = "0.0.0.0", port: int = 8080) -> None:
         lifespan=lifespan,
     )
 
-    # Mount redirects /mcp to /mcp/, and builds that redirect from the request scheme. Behind
+
+async def run_http_server(host: str = "0.0.0.0", port: int = 8080) -> None:
+    """Run the HTTP app from ``build_http_app`` with uvicorn."""
+    import uvicorn
+
+    # Starlette redirects /mcp to /mcp/, and builds that redirect from the request scheme. Behind
     # Cloud Run's proxy that scheme is http, so without trusting the forwarded headers the
     # redirect downgrades clients to plaintext.
     config = uvicorn.Config(
-        starlette_app,
+        build_http_app(),
         host=host,
         port=port,
         log_level="info",
