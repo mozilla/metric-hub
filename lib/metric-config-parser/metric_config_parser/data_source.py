@@ -86,6 +86,47 @@ def render_from_expression(name: str, from_expression: str, experiment: Any | No
         raise ValueError(f"{name}: could not render from_expression template: {e}") from e
 
 
+def render_from_expr_for_dataset(
+    name: str, from_expression: str, default_dataset: str | None, dataset: str | None
+) -> str:
+    """Expands a ``{dataset}`` template in a from_expression for the given dataset.
+
+    Falls back to ``default_dataset`` when ``dataset`` is None. A from_expression with
+    no ``{dataset}`` placeholder is returned unchanged.
+    """
+    effective_dataset = dataset or default_dataset
+    try:
+        if effective_dataset is None:
+            return from_expression.format()
+        return from_expression.format(dataset=effective_dataset)
+    except Exception as e:
+        raise ValueError(_from_expr_for_dataset_error(name, from_expression)) from e
+
+
+def _from_expr_for_dataset_error(name: str, from_expression: str) -> str:
+    try:
+        unsupported = sorted(
+            {
+                field
+                for _, field, _, _ in Formatter().parse(from_expression)
+                if field is not None and field != "dataset"
+            }
+        )
+    except Exception:
+        unsupported = []
+    if unsupported:
+        return (
+            f"{name}: from_expression contains unsupported placeholder(s) "
+            f"{unsupported}. Only `{{dataset}}` is substituted here. To reference "
+            "the experiment use Jinja syntax, e.g. `{{experiment.normandy_slug}}`; "
+            "to emit a literal brace, double it."
+        )
+    return (
+        f"{name}: from_expression contains a `{{dataset}}` template but no "
+        "value was provided and `default_dataset` is not set."
+    )
+
+
 class DataSourceJoinRelationship(Enum):
     ONE_TO_ONE = "one_to_one"
     MANY_TO_ONE = "many_to_one"
@@ -245,35 +286,8 @@ class DataSource:
             dataset (str or None): Dataset name to substitute
                 into the from expression.
         """
-        effective_dataset = dataset or self.default_dataset
-        try:
-            if effective_dataset is None:
-                return self.from_expression.format()
-            return self.from_expression.format(dataset=effective_dataset)
-        except Exception as e:
-            raise ValueError(self._from_expr_error()) from e
-
-    def _from_expr_error(self) -> str:
-        try:
-            unsupported = sorted(
-                {
-                    field
-                    for _, field, _, _ in Formatter().parse(self.from_expression)
-                    if field is not None and field != "dataset"
-                }
-            )
-        except Exception:
-            unsupported = []
-        if unsupported:
-            return (
-                f"{self.name}: from_expression contains unsupported placeholder(s) "
-                f"{unsupported}. Only `{{dataset}}` is substituted here. To reference "
-                "the experiment use Jinja syntax, e.g. `{{experiment.normandy_slug}}`; "
-                "to emit a literal brace, double it."
-            )
-        return (
-            f"{self.name}: from_expression contains a `{{dataset}}` template but no "
-            "value was provided and `default_dataset` is not set."
+        return render_from_expr_for_dataset(
+            self.name, self.from_expression, self.default_dataset, dataset
         )
 
 
