@@ -1,14 +1,10 @@
 [metrics]
 
 [metrics.baseline_ping_count.statistics.linear_model_mean]
-[metrics.baseline_ping_count.statistics.linear_model_mean.covariate_adjustment]
-period = "preenrollment_week"
 [metrics.baseline_ping_count.statistics.deciles]
 
 
 [metrics.metric_ping_count.statistics.linear_model_mean]
-[metrics.metric_ping_count.statistics.linear_model_mean.covariate_adjustment]
-period = "preenrollment_week"
 [metrics.metric_ping_count.statistics.deciles]
 
 
@@ -16,27 +12,19 @@ period = "preenrollment_week"
 
 
 [metrics.active_hours.statistics.linear_model_mean]
-[metrics.active_hours.statistics.linear_model_mean.covariate_adjustment]
-period = "preenrollment_week"
 [metrics.active_hours.statistics.deciles]
 
 
 [metrics.days_of_use.statistics.linear_model_mean]
 drop_highest = 0.0
-[metrics.days_of_use.statistics.linear_model_mean.covariate_adjustment]
-period = "preenrollment_week"
 
 [metrics.days_of_use.statistics.deciles]
 [metrics.days_of_use.statistics.empirical_cdf]
 
 
 [metrics.ad_clicks.statistics.linear_model_mean]
-[metrics.ad_clicks.statistics.linear_model_mean.covariate_adjustment]
-period = "preenrollment_week"
 [metrics.ad_clicks.statistics.deciles]
 
 
 [metrics.search_count.statistics.linear_model_mean]
-[metrics.search_count.statistics.linear_model_mean.covariate_adjustment]
-period = "preenrollment_week"
 [metrics.search_count.statistics.deciles]
