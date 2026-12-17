@@ -68,16 +68,40 @@ description = "Clients with terminal urlbar usage"
 
 [data_sources.urlbar_product_autofill]
 from_expression = """(
-  SELECT client_id, 
-         profile_group_id, 
-         submission_date,
-         SUM(urlbar_impressions) AS urlbar_impressions, 
-         SUM(urlbar_clicks) AS urlbar_clicks
-         
-  FROM `mozdata.firefox_desktop.urlbar_events_daily_engagement_by_product_result_type`
-  WHERE product_result_type IN ('about_autofill', 'adaptive_autofill', 'autofill')
+  SELECT
+    legacy_telemetry_client_id AS client_id,
+    profile_group_id,
+    submission_date,
+    -- impression = terminal urlbar session where at least one shown result is a raw autofill type
+    COUNT(DISTINCT IF(is_terminal, event_id, NULL)) AS urlbar_impressions,
+    -- click = terminal engagement where the selected result is one of the raw autofill types
+    COUNT(DISTINCT IF(
+      is_terminal
+      AND event_action = 'engaged'
+      AND selected_result IN (
+        'autofill_about',
+        'autofill_adaptive',
+        'autofill_adaptive_origin',
+        'autofill_adaptive_url',
+        'autofill_duplicate',
+        'autofill_origin',
+        'autofill_url'
+      ),
+      event_id, NULL
+    )) AS urlbar_clicks
+  FROM `mozdata.firefox_desktop.urlbar_events`
+  CROSS JOIN UNNEST(results) AS res
+  WHERE res.result_type IN (
+    'autofill_about',
+    'autofill_adaptive',
+    'autofill_adaptive_origin',
+    'autofill_adaptive_url',
+    'autofill_duplicate',
+    'autofill_origin',
+    'autofill_url'
+  )
   GROUP BY ALL
 )"""
 experiments_column_type = "none"
-friendly_name = "Urlbar daily engagement for product result type autofill and autofill adaptive"
-description = "Per client/day/product-type impressions and clicks (all providers)."
+friendly_name = "Urlbar autofill engagement (raw result types)"
+description = "Per client/day impressions and clicks for sessions showing a raw autofill result type."
