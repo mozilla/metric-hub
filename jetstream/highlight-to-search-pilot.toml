@@ -1,0 +1,279 @@
+# Jetstream config: highlight-to-search-pilot
+# Branches: with-highlight-to-search vs no-highlight-to-search (reference), 50/50
+# Firefox Desktop release 161+, all regions, excludes search-and-suggest-holdback-h2-2026 holdback.
+# Enrollment 2026-12-03 .. 2026-12-15. Randomized on group_id.
+# Segments, SAP and SERP metrics copied from metric-hub
+# jetstream/enhanced-new-tab-search-logos-expanded.toml
+
+[experiment]
+end_date = "2027-01-02"
+
+segments = [
+    "pre_enrollment_low_sap_searchers", "pre_enrollment_high_sap_searchers", "pre_enrollment_non_sap_searchers",
+    "new_profiles", "established_profiles", "tier1_countries"
+]
+
+[metrics]
+
+daily = [
+    "sap_clients", "sap_searches_per_searcher", "sap_search_count"
+]
+weekly = [
+    "sap_clients", "sap_searches_per_searcher", "sap_habit_3plus_days", "sap_search_count",
+    "serp_tagged", "serp_tagged_follow_on", "serp_organic", "serp_searches_with_ads_tagged", "serp_ads_visible", "serp_ad_clicks_tagged"
+]
+overall = [
+    "sap_clients", "sap_searches_per_searcher", "sap_habit_3plus_days", "sap_search_count",
+    "serp_tagged", "serp_tagged_follow_on", "serp_organic", "serp_searches_with_ads_tagged", "serp_ads_visible", "serp_ad_clicks_tagged"
+]
+# CUPED (covariate_adjustment period = "preenrollment_week") needs these computed pre-enrollment
+preenrollment_weekly = [
+    "sap_clients", "sap_searches_per_searcher", "sap_habit_3plus_days", "sap_search_count",
+    "serp_tagged", "serp_tagged_follow_on", "serp_organic", "serp_searches_with_ads_tagged", "serp_ads_visible", "serp_ad_clicks_tagged"
+]
+
+
+[metrics.sap_clients]
+select_expression = "CAST(COALESCE(SUM(sap_counts_total) > 0, FALSE) AS INT64)"
+data_source = "search_clients_daily_glean"
+friendly_name = "SAP clients"
+description = "Share of clients with a SAP search"
+category = "search"
+
+[metrics.sap_clients.statistics.linear_model_mean]
+[metrics.sap_clients.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+# Local replacement for metric-hub's `search_count`
+[metrics.sap_search_count]
+select_expression = "COALESCE(SUM(sap_counts_total), 0)"
+data_source = "search_clients_daily_glean"
+friendly_name = "SAP searches"
+description = "Number of searches through Firefox's Search Access Points (Glean sap.counts events)."
+category = "search"
+
+[metrics.sap_search_count.statistics.linear_model_mean]
+drop_highest = 0.01
+
+[metrics.sap_search_count.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.sap_searches_per_searcher]
+depends_on = ["sap_search_count", "sap_clients"]
+friendly_name = "SAP searches per SAP searcher"
+description = """
+    This is a Population Ratio Metric. It is the total number of
+    searches in the population divided by the
+    total number of SAP searchers.
+"""
+category = "search"
+
+[metrics.sap_searches_per_searcher.statistics.population_ratio]
+numerator = "sap_search_count"
+denominator = "sap_clients"
+
+[metrics.sap_habit_3plus_days]
+friendly_name = "3+ SAP search days in 7"
+description = """ 1 if the client had at least one SAP search on 3 or more days
+    of the 7-day window, else 0.
+"""
+data_source = "search_clients_daily_glean"
+select_expression = "CAST(COUNT(DISTINCT IF(sap_counts_total > 0, submission_date, NULL)) >= 3 AS INT64)"
+
+[metrics.sap_habit_3plus_days.statistics.linear_model_mean]
+[metrics.sap_habit_3plus_days.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.serp_tagged]
+select_expression = "COALESCE(SUM(serp_searches_tagged_count), 0)"
+data_source = "search_clients_daily_glean"
+friendly_name = "Tagged SERPs"
+description = "SERP impressions carrying a partner code, follow-on included (Glean SERP events)."
+category = "search"
+
+[metrics.serp_tagged.statistics.linear_model_mean]
+drop_highest = 0.01
+
+[metrics.serp_tagged.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.serp_tagged_follow_on]
+select_expression = "COALESCE(SUM(serp_follow_on_searches_tagged_count), 0)"
+data_source = "search_clients_daily_glean"
+friendly_name = "Tagged follow-on searches"
+description = "Tagged SERP impressions reached by refining a search from the results page (Glean SERP events)."
+category = "search"
+
+[metrics.serp_tagged_follow_on.statistics.linear_model_mean]
+drop_highest = 0.01
+
+[metrics.serp_tagged_follow_on.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.serp_organic]
+select_expression = "COALESCE(SUM(serp_searches_organic_count), 0)"
+data_source = "search_clients_daily_glean"
+friendly_name = "Organic searches"
+description = "SERP impressions with no partner code (Glean SERP events)."
+category = "search"
+
+[metrics.serp_organic.statistics.linear_model_mean]
+drop_highest = 0.01
+
+[metrics.serp_organic.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.serp_searches_with_ads_tagged]
+select_expression = "COALESCE(SUM(serp_searches_with_ads_tagged_count), 0)"
+data_source = "search_clients_daily_glean"
+friendly_name = "Tagged Searches with ads"
+description = "Tagged SERP impressions with at least one ad visible (Glean SERP events)."
+category = "search"
+
+[metrics.serp_searches_with_ads_tagged.statistics.linear_model_mean]
+drop_highest = 0.01
+
+[metrics.serp_searches_with_ads_tagged.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.serp_ads_visible]
+select_expression = "COALESCE(SUM(serp_ads_visible_sum), 0)"
+data_source = "search_clients_daily_glean"
+friendly_name = "Visible ads"
+description = "Number of ads visible to the client on SERP impressions, tagged and organic (Glean SERP events). Counts ads, not impressions."
+category = "search"
+
+[metrics.serp_ads_visible.statistics.linear_model_mean]
+drop_highest = 0.01
+
+[metrics.serp_ads_visible.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.serp_ad_clicks_tagged]
+select_expression = "COALESCE(SUM(serp_ad_clicks_tagged_sum), 0)"
+data_source = "search_clients_daily_glean"
+friendly_name = "Tagged ad clicks"
+description = "Ad clicks on tagged SERP impressions only; organic SERP ad clicks are excluded (Glean SERP events)."
+category = "search"
+
+[metrics.serp_ad_clicks_tagged.statistics.linear_model_mean]
+drop_highest = 0.01
+
+[metrics.serp_ad_clicks_tagged.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+
+[data_sources]
+
+[data_sources.search_clients_daily_glean]
+from_expression = """(
+    SELECT
+      -- desktop enrollments are keyed on the legacy client id
+      legacy_telemetry_client_id AS client_id,
+      -- experiment is randomized on group_id, so Jetstream joins on this
+      profile_group_id,
+      submission_date,
+      sap_counts_total,
+      serp_searches_tagged_count,
+      serp_follow_on_searches_tagged_count,
+      serp_searches_organic_count,
+      serp_searches_with_ads_tagged_count,
+      serp_ads_visible_sum,
+      serp_ad_clicks_tagged_sum
+    FROM
+      `mozdata.search.search_clients_daily_glean`
+)"""
+experiments_column_type = "none"
+friendly_name = "Search Clients Daily (Glean)"
+description = "Glean search aggregate, one row per client x day x engine x partner code x source"
+
+
+[segments]
+
+[segments.pre_enrollment_low_sap_searchers]
+friendly_name = "Pre-enrollment low SAP searchers"
+description = "Clients with between one and 10 SAP searches in the 28 days before enrollment."
+select_expression = "COALESCE(SUM(sap_searches), 0) BETWEEN 1 AND 10"
+data_source = "pre_enrollment_activity"
+
+[segments.pre_enrollment_high_sap_searchers]
+friendly_name = "Pre-enrollment high SAP searchers"
+description = "Clients with more than 10 SAP searches in the 28 days before enrollment."
+select_expression = "COALESCE(SUM(sap_searches), 0) > 10"
+data_source = "pre_enrollment_activity"
+
+[segments.pre_enrollment_non_sap_searchers]
+friendly_name = "Pre-enrollment non-SAP searchers"
+description = "Clients active in the 28 days before enrollment with no SAP searches."
+select_expression = "COALESCE(SUM(sap_searches), 0) = 0"
+data_source = "pre_enrollment_activity"
+
+
+[segments.new_profiles]
+friendly_name = "New profiles"
+description = "Profiles less than 28 days old on enrollment day (days since first_seen_date)."
+select_expression = "COALESCE(MIN(profile_age_days) < 28, FALSE)"
+data_source = "enrollment_day_baseline"
+
+[segments.established_profiles]
+friendly_name = "Established profiles"
+description = "Profiles 28 or more days old on enrollment day (days since first_seen_date)."
+select_expression = "COALESCE(MIN(profile_age_days) >= 28, FALSE)"
+data_source = "enrollment_day_baseline"
+
+[segments.tier1_countries]
+friendly_name = "Tier 1 countries"
+description = "Clients in US, DE, FR, CA or GB on enrollment day (baseline_clients_daily country)."
+# a profile group can have several client rows on enrollment day; it counts if any of them is in a tier 1 country
+select_expression = "COALESCE(LOGICAL_OR(country IN ('US', 'DE', 'FR', 'CA', 'GB')), FALSE)"
+data_source = "enrollment_day_baseline"
+
+
+[segments.data_sources.pre_enrollment_activity]
+from_expression = """(
+    WITH sap AS (
+      -- grain is client x day x engine x partner code x source; roll up to client x day
+      SELECT
+        client_id,
+        submission_date,
+        SUM(sap_counts_total) AS sap_searches
+      FROM
+        `mozdata.search.search_clients_daily_glean`
+      GROUP BY
+        client_id,
+        submission_date
+    )
+    SELECT
+      -- desktop enrollments are keyed on the legacy client id
+      bcd.legacy_telemetry_client_id AS client_id,
+      -- experiment is randomized on group_id, so Jetstream joins on this
+      bcd.profile_group_id,
+      bcd.submission_date,
+      sap.sap_searches
+    FROM
+      `mozdata.firefox_desktop.baseline_clients_daily` AS bcd
+    LEFT JOIN
+      sap
+      USING (client_id, submission_date)
+)"""
+# Days relative to enrollment: the 28 days before enrollment day.
+window_start = -28
+window_end = -1
+
+
+[segments.data_sources.enrollment_day_baseline]
+from_expression = """(
+    SELECT
+      -- desktop enrollments are keyed on the legacy client id
+      legacy_telemetry_client_id AS client_id,
+      -- experiment is randomized on group_id, so Jetstream joins on this
+      profile_group_id,
+      submission_date,
+      DATE_DIFF(submission_date, first_seen_date, DAY) AS profile_age_days,
+      country
+    FROM
+      `mozdata.firefox_desktop.baseline_clients_daily`
+)"""
+# Enrollment day only, so profile age and country are measured as of enrollment.
+window_start = 0
+window_end = 0
