@@ -1,0 +1,45 @@
+[experiment]
+segments = [
+  "lapsed_no_dau_28_days_before_enrollment",
+]
+
+
+# ============================================================================
+# SEGMENTS
+# ============================================================================
+# Measured BEFORE enrollment. The recipe's lapsed_user_28_days targeting reads
+# Places history (userMonthlyActivity), so profiles that clear history on close
+# or browse privately look lapsed while still in daily use. About half of
+# enrollees had a DAU day in the 28 days before enrolling (Redash #132984).
+
+[segments]
+
+[segments.lapsed_no_dau_28_days_before_enrollment]
+friendly_name = "Lapsed: no DAU in the 28 days before enrollment"
+description = """
+Clients with no DAU-qualifying day (is_dau) in the 28 days before enrollment
+(days -28 to -1). The recipe's lapse rule reads Places history, which misses
+profiles that clear history or browse privately, so some enrolled clients are
+not lapsed by the DAU definition. Read the headline lift on this segment
+alongside the full population.
+"""
+select_expression = "COUNT(submission_date) = 0"
+data_source = "dau_days_before_enrollment"
+window_start = -28
+window_end = -1
+
+[segments.data_sources.dau_days_before_enrollment]
+from_expression = """(
+  SELECT
+    client_id,
+    profile_group_id,
+    submission_date
+  FROM `mozdata.telemetry.desktop_active_users`
+  -- No is_desktop filter: any DAU-qualifying day means the client was not lapsed.
+  WHERE is_dau
+    AND submission_date BETWEEN DATE_SUB('2026-11-17', INTERVAL 28 DAY) AND '2026-12-14'
+)"""
+friendly_name = "DAU days before enrollment"
+description = "is_dau days from desktop_active_users, from 28 days before the experiment start (2026-11-17) to the last enrollment date (2026-12-14)."
+window_start = -28
+window_end = -1
