@@ -1,6 +1,6 @@
 import pytest
 
-from metric_config_parser.metric import AnalysisPeriod, MetricDefinition
+from metric_config_parser.metric import AnalysisPeriod, MetricDefinition, MetricsSpec
 from metric_config_parser.parameter import ParameterDefinition
 
 
@@ -87,3 +87,40 @@ class TestMetricDefinition:
         for test_period in AnalysisPeriod:
             for period in [p for p in AnalysisPeriod if p != test_period]:
                 assert not period.value.startswith(f"{test_period.value}_")
+
+
+class TestMetricDefinitionMerge:
+    @staticmethod
+    def _definition(**config):
+        return MetricsSpec.from_dict({"m": config}).definitions["m"]
+
+    def test_unspecified_keys_keep_base_values(self):
+        base = self._definition(bigger_is_better=False, friendly_name="Base")
+        base.merge(self._definition(description="Override"))
+
+        assert base.bigger_is_better is False
+        assert base.friendly_name == "Base"
+        assert base.description == "Override"
+
+    def test_explicit_values_override_even_if_falsy_or_default(self):
+        base = self._definition(bigger_is_better=False, deprecated=True, description="Base")
+        base.merge(self._definition(bigger_is_better=True, deprecated=False, description=""))
+
+        assert base.bigger_is_better is True
+        assert base.deprecated is False
+        assert base.description == ""
+
+    def test_explicit_keys_survive_chained_merges(self):
+        merged = self._definition(friendly_name="Override only")
+        merged.merge(self._definition(bigger_is_better=True))
+        base = self._definition(bigger_is_better=False)
+        base.merge(merged)
+
+        assert base.bigger_is_better is True
+
+    def test_merge_definitions_created_without_configuration(self):
+        base = MetricDefinition(name="m", bigger_is_better=False)
+        base.merge(MetricDefinition(name="m", description="Override"))
+
+        assert base.bigger_is_better is False
+        assert base.description == "Override"
