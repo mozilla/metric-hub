@@ -103,7 +103,7 @@ types-futures==3.3.8
     # via mozilla-metric-config-parser
 types-protobuf==7.35.1.20261122
     # via mozilla-metric-config-parser
-types-pytz==2026.6.0.20261206
+types-pytz==2026.6.0.20261217
     # via mozilla-metric-config-parser
 types-pyyaml==6.0.12.20261206
     # via mozilla-metric-config-parser
