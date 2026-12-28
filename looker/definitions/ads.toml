@@ -1,95 +1,3 @@
-### data_sources.native_desktop_ad_metrics_by_position
-[metrics.native_spend_pos]
-select_expression = "SUM(spend)"
-data_source = "native_desktop_ad_metrics_by_position"
-friendly_name = "Native Spend"
-description ="Native Desktop Metrics spend"
-
-[metrics.native_dismisses_pos]
-select_expression = "SUM(dismisses)"
-data_source = "native_desktop_ad_metrics_by_position"
-friendly_name = "Native Dismisses"
-description ="Native Desktop Metrics dismisses"
-
-[metrics.native_impressions_pos]
-select_expression = "SUM(impressions)"
-data_source = "native_desktop_ad_metrics_by_position"
-friendly_name = "Native Impressions"
-description ="Native Desktop Metrics impressions"
-
-[metrics.native_clicks_pos]
-select_expression = "SUM(clicks)"
-data_source = "native_desktop_ad_metrics_by_position"
-friendly_name = "Native Clicks"
-description ="Native Desktop Metrics clicks"
-
-[metrics.native_saves_pos]
-select_expression = "SUM(saves)"
-data_source = "native_desktop_ad_metrics_by_position"
-friendly_name = "Native Saves"
-description ="Native Desktop Metrics saves"
-
-[metrics.native_spend_pos.statistics.sum]
-[metrics.native_dismisses_pos.statistics.sum]
-[metrics.native_impressions_pos.statistics.sum]
-[metrics.native_clicks_pos.statistics.sum]
-[metrics.native_saves_pos.statistics.sum]
-[metrics.native_dismisses_pos.statistics.ratio]
-numerator = "native_dismisses_pos.sum"
-denominator = "native_impressions_pos.sum"
-[metrics.native_clicks_pos.statistics.ratio]
-numerator = "native_clicks_pos.sum"
-denominator = "native_impressions_pos.sum"
-[metrics.native_saves_pos.statistics.ratio]
-numerator = "native_saves_pos.sum"
-denominator = "native_impressions_pos.sum"
-
-### data_sources.native_desktop_ad_metrics
-[metrics.native_spend]
-select_expression = "SUM(spend)"
-data_source = "native_desktop_ad_metrics"
-friendly_name = "Native Spend"
-description ="Native Desktop Metrics spend"
-
-[metrics.native_dismisses]
-select_expression = "SUM(dismisses)"
-data_source = "native_desktop_ad_metrics"
-friendly_name = "Native Dismisses"
-description ="Native Desktop Metrics dismisses"
-
-[metrics.native_impressions]
-select_expression = "SUM(impressions)"
-data_source = "native_desktop_ad_metrics"
-friendly_name = "Native Impressions"
-description ="Native Desktop Metrics impressions"
-
-[metrics.native_clicks]
-select_expression = "SUM(clicks)"
-data_source = "native_desktop_ad_metrics"
-friendly_name = "Native Clicks"
-description ="Native Desktop Metrics clicks"
-
-[metrics.native_saves]
-select_expression = "SUM(saves)"
-data_source = "native_desktop_ad_metrics"
-friendly_name = "Native Saves"
-description ="Native Desktop Metrics saves"
-
-[metrics.native_spend.statistics.sum]
-[metrics.native_dismisses.statistics.sum]
-[metrics.native_impressions.statistics.sum]
-[metrics.native_clicks.statistics.sum]
-[metrics.native_saves.statistics.sum]
-[metrics.native_dismisses.statistics.ratio]
-numerator = "native_dismisses.sum"
-denominator = "native_impressions.sum"
-[metrics.native_clicks.statistics.ratio]
-numerator = "native_clicks.sum"
-denominator = "native_impressions.sum"
-[metrics.native_saves.statistics.ratio]
-numerator = "native_saves.sum"
-denominator = "native_impressions.sum"
-
 ### data_sources.newtab_visit_duration
 [metrics.avg_visit_duration]
 select_expression = "AVG(avg_duration_seconds)"
@@ -151,44 +59,6 @@ denominator = "ad_metrics_ad_impressions.sum"
 numerator = "revenue.sum"
 denominator = "ads_count.sum"
 
-[data_sources.native_desktop_ad_metrics]
-from_expression = """
-(
-  SELECT
-    *,
-    REGEXP_EXTRACT(ad_url, r'utm_campaign=([^&]+)') AS campaign_name_custom,
-    REGEXP_EXTRACT(ad_url, r'ref=([^&]+)') AS campaign_name_custom_2
-  FROM `mozdata.ads.native_desktop_ad_metrics_hourly`
-)
-"""
-friendly_name = "Native Desktop Ads Metrics Daily"
-description = """
-  Tracks Native Desktop Ad Metrics Across Days.
-  Primarily used for AdOps Internal and External reporting.
-  Data in this view is only available starting on April 1, 2025.
-"""
-columns_as_dimensions = true
-submission_date_column = "submission_date"
-client_id_column = "NULL"
-
-[data_sources.native_desktop_ad_metrics_by_position]
-from_expression = """
-(
-  SELECT
-    *,
-    REGEXP_EXTRACT(ad_url, r'utm_campaign=([^&]+)') AS campaign_name_custom,
-    REGEXP_EXTRACT(ad_url, r'ref=([^&]+)') AS campaign_name_custom_2
-  FROM `mozdata.ads.native_desktop_ad_metrics_by_position_hourly`
-)
-"""
-friendly_name = "Native Desktop Ads Metrics by Position Daily"
-description = """
-  Tracks Native Desktop Ad Metrics Across Days and Positions
-"""
-columns_as_dimensions = true
-submission_date_column = "submission_date"
-client_id_column = "NULL"
-
 #Temporary reporting requirement while HNT P2 metrics are finalized
 [data_sources.newtab_visit_duration]
 from_expression = "mozdata.ads.newtab_visit_duration"
@@ -215,27 +85,27 @@ columns_as_dimensions = true
 submission_date_column = "submission_date"
 client_id_column = "NULL"
 
-[metrics.native_spend_v2]
+[metrics.native_spend]
 select_expression = "SUM(revenue)"
 data_source = "ad_metrics_native_reporting"
 friendly_name = "Native Spend"
 description = "Native ad revenue (kevel + equativ)"
 
-[metrics.native_impressions_v2]
+[metrics.native_impressions]
 select_expression = "SUM(impressions)"
 data_source = "ad_metrics_native_reporting"
 friendly_name = "Native Impressions"
 description = "Native ad impressions"
 
-[metrics.native_clicks_v2]
+[metrics.native_clicks]
 select_expression = "SUM(clicks)"
 data_source = "ad_metrics_native_reporting"
 friendly_name = "Native Clicks"
 description = "Native ad clicks"
 
-[metrics.native_spend_v2.statistics.sum]
-[metrics.native_impressions_v2.statistics.sum]
-[metrics.native_clicks_v2.statistics.sum]
-[metrics.native_clicks_v2.statistics.ratio]
-numerator = "native_clicks_v2.sum"
-denominator = "native_impressions_v2.sum"
+[metrics.native_spend.statistics.sum]
+[metrics.native_impressions.statistics.sum]
+[metrics.native_clicks.statistics.sum]
+[metrics.native_clicks.statistics.ratio]
+numerator = "native_clicks.sum"
+denominator = "native_impressions.sum"
