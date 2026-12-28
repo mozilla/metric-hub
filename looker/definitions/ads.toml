@@ -1,7 +1,7 @@
 ### data_sources.native_desktop_ad_metrics_by_position
 [metrics.native_spend_pos]
-select_expression = "SUM(spend)"
-data_source = "native_desktop_ad_metrics_by_position"
+select_expression = "SUM(revenue)"
+data_source = "ad_metrics_native_reporting"
 friendly_name = "Native Spend"
 description ="Native Desktop Metrics spend"
 
@@ -13,13 +13,13 @@ description ="Native Desktop Metrics dismisses"
 
 [metrics.native_impressions_pos]
 select_expression = "SUM(impressions)"
-data_source = "native_desktop_ad_metrics_by_position"
+data_source = "ad_metrics_native_reporting"
 friendly_name = "Native Impressions"
 description ="Native Desktop Metrics impressions"
 
 [metrics.native_clicks_pos]
 select_expression = "SUM(clicks)"
-data_source = "native_desktop_ad_metrics_by_position"
+data_source = "ad_metrics_native_reporting"
 friendly_name = "Native Clicks"
 description ="Native Desktop Metrics clicks"
 
@@ -45,29 +45,12 @@ numerator = "native_saves_pos.sum"
 denominator = "native_impressions_pos.sum"
 
 ### data_sources.native_desktop_ad_metrics
-[metrics.native_spend]
-select_expression = "SUM(spend)"
-data_source = "native_desktop_ad_metrics"
-friendly_name = "Native Spend"
-description ="Native Desktop Metrics spend"
-
 [metrics.native_dismisses]
 select_expression = "SUM(dismisses)"
 data_source = "native_desktop_ad_metrics"
 friendly_name = "Native Dismisses"
 description ="Native Desktop Metrics dismisses"
 
-[metrics.native_impressions]
-select_expression = "SUM(impressions)"
-data_source = "native_desktop_ad_metrics"
-friendly_name = "Native Impressions"
-description ="Native Desktop Metrics impressions"
-
-[metrics.native_clicks]
-select_expression = "SUM(clicks)"
-data_source = "native_desktop_ad_metrics"
-friendly_name = "Native Clicks"
-description ="Native Desktop Metrics clicks"
 
 [metrics.native_saves]
 select_expression = "SUM(saves)"
@@ -75,16 +58,10 @@ data_source = "native_desktop_ad_metrics"
 friendly_name = "Native Saves"
 description ="Native Desktop Metrics saves"
 
-[metrics.native_spend.statistics.sum]
 [metrics.native_dismisses.statistics.sum]
-[metrics.native_impressions.statistics.sum]
-[metrics.native_clicks.statistics.sum]
 [metrics.native_saves.statistics.sum]
 [metrics.native_dismisses.statistics.ratio]
 numerator = "native_dismisses.sum"
-denominator = "native_impressions.sum"
-[metrics.native_clicks.statistics.ratio]
-numerator = "native_clicks.sum"
 denominator = "native_impressions.sum"
 [metrics.native_saves.statistics.ratio]
 numerator = "native_saves.sum"
@@ -215,27 +192,27 @@ columns_as_dimensions = true
 submission_date_column = "submission_date"
 client_id_column = "NULL"
 
-[metrics.native_spend_v2]
+[metrics.native_spend]
 select_expression = "SUM(revenue)"
 data_source = "ad_metrics_native_reporting"
 friendly_name = "Native Spend"
 description = "Native ad revenue (kevel + equativ)"
 
-[metrics.native_impressions_v2]
+[metrics.native_impressions]
 select_expression = "SUM(impressions)"
 data_source = "ad_metrics_native_reporting"
 friendly_name = "Native Impressions"
 description = "Native ad impressions"
 
-[metrics.native_clicks_v2]
+[metrics.native_clicks]
 select_expression = "SUM(clicks)"
 data_source = "ad_metrics_native_reporting"
 friendly_name = "Native Clicks"
 description = "Native ad clicks"
 
-[metrics.native_spend_v2.statistics.sum]
-[metrics.native_impressions_v2.statistics.sum]
-[metrics.native_clicks_v2.statistics.sum]
-[metrics.native_clicks_v2.statistics.ratio]
-numerator = "native_clicks_v2.sum"
-denominator = "native_impressions_v2.sum"
+[metrics.native_spend.statistics.sum]
+[metrics.native_impressions.statistics.sum]
+[metrics.native_clicks.statistics.sum]
+[metrics.native_clicks.statistics.ratio]
+numerator = "native_clicks.sum"
+denominator = "native_impressions.sum"
