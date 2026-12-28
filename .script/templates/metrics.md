@@ -13,6 +13,10 @@ Pre-defined metrics for `{{ platform }}`. These metrics are defined in [metric-h
 {{ metric.description | trim }}
 {%- endif %}
 
+{% if metric.owner -%}
+**Owned by:** {{ metric.owner if metric.owner is string else metric.owner | join(", ") }}
+
+{% endif -%}
 Data Source: [`{{ metric.data_source.name }}`](https://mozilla.github.io/metric-hub/data_sources/{{ platform }}/#{{ metric.data_source.name }})
 
 **Definition:**
