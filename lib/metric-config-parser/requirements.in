@@ -113,7 +113,7 @@ types-setuptools==84.2.0.20261204
     # via mozilla-metric-config-parser
 types-six==1.17.0.20261008
     # via mozilla-metric-config-parser
-types-toml==0.10.8.20260518
+types-toml==0.10.8.20261226
     # via mozilla-metric-config-parser
 typing-extensions==4.16.0
     # via
