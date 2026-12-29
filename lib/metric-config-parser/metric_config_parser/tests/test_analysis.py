@@ -867,6 +867,20 @@ class TestAnalysisSpec:
         with pytest.raises(ClassValidationError):
             AnalysisSpec.from_dict(toml.loads(config_str))
 
+    @pytest.mark.parametrize(
+        ("settings", "expected"),
+        [({"distinct_by_branch": False, "value": "shared"}, False), ({}, True)],
+    )
+    def test_distinct_by_branch_override(self, settings, expected):
+        spec = AnalysisSpec(parameters=ParameterSpec.from_dict({"param": settings}))
+        outcome = ParameterSpec.from_dict(
+            {"param": {"distinct_by_branch": True, "default": {"control": "1"}}}
+        )
+
+        spec.merge_parameters(outcome)
+
+        assert spec.parameters.definitions["param"].distinct_by_branch is expected
+
     def test_merge_parameters(self):
         config_str = dedent(
             """
