@@ -2089,6 +2089,178 @@ data_source = "form_autofill_forms"
 category = "autofill"
 type = "scalar"
 
+# Robust variants of the six *_fields_* metrics above. The plain counts are
+# ~87-99.9% zero with a long tail (single clients in the thousands, likely
+# automation), so their means are dominated by variance. Two variants each:
+#
+#   *_capped  the same per-client count capped at 50. The cap applies to the
+#             client's total within the analysis window (weekly, overall, ...),
+#             not per form: a form has at most ~15 fields, so a per-form cap
+#             would never bind. 50 sits above the weekly 99.5th percentile in
+#             every field-detection experiment measured, and around the 99.9th
+#             percentile of the overall window, so it caps at most ~0.1% of
+#             clients. That 0.1% can hold most of the volume, though: in
+#             improvements-beta, 100 clients held 82% of all auto-filled
+#             address fields (max 162,167), which is what the cap contains.
+#   *_any     whether the client had at least one such field: a binomial that
+#             counts each client once, so heavy users and bots cannot dominate.
+
+[metrics.form_autofill_address_fields_filled_capped]
+friendly_name = "Address autofill: gross auto-filled fields (capped at 50)"
+description = """
+    `form_autofill_address_fields_filled`, with each client's total in the
+    analysis window capped at 50. Use for the mean; the cap limits the influence
+    of extreme (likely automated) clients. Because each metric is capped
+    separately, filled = modified + net kept no longer holds exactly for the
+    capped versions.
+"""
+select_expression = "LEAST(COALESCE(SUM(IF(form_type = 'address', autofilled_fields, 0)), 0), 50)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_address_fields_filled_any]
+friendly_name = "Address autofill: any gross auto-filled fields"
+description = """
+    Whether the client had at least one auto-filled address field in the
+    analysis window, i.e. `form_autofill_address_fields_filled` > 0. Analyse
+    with a binomial.
+"""
+select_expression = "COALESCE(LOGICAL_OR(form_type = 'address' AND autofilled_fields > 0), FALSE)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_address_fields_modified_capped]
+friendly_name = "Address autofill: modified auto-filled fields (capped at 50)"
+description = """
+    `form_autofill_address_fields_modified`, with each client's total in the
+    analysis window capped at 50. Use for the mean; the cap limits the influence
+    of extreme (likely automated) clients. Because each metric is capped
+    separately, filled = modified + net kept no longer holds exactly for the
+    capped versions.
+"""
+select_expression = "LEAST(COALESCE(SUM(IF(form_type = 'address', modified_fields, 0)), 0), 50)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_address_fields_modified_any]
+friendly_name = "Address autofill: any modified auto-filled fields"
+description = """
+    Whether the client had at least one auto-filled address field the user then
+    edited in the analysis window, i.e. `form_autofill_address_fields_modified`
+    > 0. Analyse with a binomial.
+"""
+select_expression = "COALESCE(LOGICAL_OR(form_type = 'address' AND modified_fields > 0), FALSE)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_address_fields_net_kept_capped]
+friendly_name = "Address autofill: net kept auto-filled fields (capped at 50)"
+description = """
+    `form_autofill_address_fields_net_kept`, with each client's total in the
+    analysis window capped at 50. Use for the mean; the cap limits the influence
+    of extreme (likely automated) clients. Because each metric is capped
+    separately, filled = modified + net kept no longer holds exactly for the
+    capped versions.
+"""
+select_expression = "LEAST(COALESCE(SUM(IF(form_type = 'address', net_kept_fields, 0)), 0), 50)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_address_fields_net_kept_any]
+friendly_name = "Address autofill: any net kept auto-filled fields"
+description = """
+    Whether the client had at least one auto-filled address field the user kept
+    unedited in the analysis window, i.e.
+    `form_autofill_address_fields_net_kept` > 0. Analyse with a binomial.
+"""
+select_expression = "COALESCE(LOGICAL_OR(form_type = 'address' AND net_kept_fields > 0), FALSE)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_credit_card_fields_filled_capped]
+friendly_name = "Credit card autofill: gross auto-filled fields (capped at 50)"
+description = """
+    `form_autofill_credit_card_fields_filled`, with each client's total in the
+    analysis window capped at 50. Use for the mean; the cap limits the influence
+    of extreme (likely automated) clients. Because each metric is capped
+    separately, filled = modified + net kept no longer holds exactly for the
+    capped versions.
+"""
+select_expression = "LEAST(COALESCE(SUM(IF(form_type = 'credit_card', autofilled_fields, 0)), 0), 50)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_credit_card_fields_filled_any]
+friendly_name = "Credit card autofill: any gross auto-filled fields"
+description = """
+    Whether the client had at least one auto-filled credit card field in the
+    analysis window, i.e. `form_autofill_credit_card_fields_filled` > 0. Analyse
+    with a binomial.
+"""
+select_expression = "COALESCE(LOGICAL_OR(form_type = 'credit_card' AND autofilled_fields > 0), FALSE)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_credit_card_fields_modified_capped]
+friendly_name = "Credit card autofill: modified auto-filled fields (capped at 50)"
+description = """
+    `form_autofill_credit_card_fields_modified`, with each client's total in the
+    analysis window capped at 50. Use for the mean; the cap limits the influence
+    of extreme (likely automated) clients. Because each metric is capped
+    separately, filled = modified + net kept no longer holds exactly for the
+    capped versions.
+"""
+select_expression = "LEAST(COALESCE(SUM(IF(form_type = 'credit_card', modified_fields, 0)), 0), 50)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_credit_card_fields_modified_any]
+friendly_name = "Credit card autofill: any modified auto-filled fields"
+description = """
+    Whether the client had at least one auto-filled credit card field the user
+    then edited in the analysis window, i.e.
+    `form_autofill_credit_card_fields_modified` > 0. Analyse with a binomial.
+"""
+select_expression = "COALESCE(LOGICAL_OR(form_type = 'credit_card' AND modified_fields > 0), FALSE)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_credit_card_fields_net_kept_capped]
+friendly_name = "Credit card autofill: net kept auto-filled fields (capped at 50)"
+description = """
+    `form_autofill_credit_card_fields_net_kept`, with each client's total in the
+    analysis window capped at 50. Use for the mean; the cap limits the influence
+    of extreme (likely automated) clients. Because each metric is capped
+    separately, filled = modified + net kept no longer holds exactly for the
+    capped versions.
+"""
+select_expression = "LEAST(COALESCE(SUM(IF(form_type = 'credit_card', net_kept_fields, 0)), 0), 50)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
+[metrics.form_autofill_credit_card_fields_net_kept_any]
+friendly_name = "Credit card autofill: any net kept auto-filled fields"
+description = """
+    Whether the client had at least one auto-filled credit card field the user
+    kept unedited in the analysis window, i.e.
+    `form_autofill_credit_card_fields_net_kept` > 0. Analyse with a binomial.
+"""
+select_expression = "COALESCE(LOGICAL_OR(form_type = 'credit_card' AND net_kept_fields > 0), FALSE)"
+data_source = "form_autofill_forms"
+category = "autofill"
+type = "scalar"
+
 [dimensions]
 
 [dimensions.os]

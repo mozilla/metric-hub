@@ -20,6 +20,18 @@ weekly = [
   "form_autofill_credit_card_fields_net_kept",
   "form_autofill_address_form_submissions",
   "form_autofill_credit_card_form_submissions",
+  "form_autofill_address_fields_filled_capped",
+  "form_autofill_address_fields_modified_capped",
+  "form_autofill_address_fields_net_kept_capped",
+  "form_autofill_credit_card_fields_filled_capped",
+  "form_autofill_credit_card_fields_modified_capped",
+  "form_autofill_credit_card_fields_net_kept_capped",
+  "form_autofill_address_fields_filled_any",
+  "form_autofill_address_fields_modified_any",
+  "form_autofill_address_fields_net_kept_any",
+  "form_autofill_credit_card_fields_filled_any",
+  "form_autofill_credit_card_fields_modified_any",
+  "form_autofill_credit_card_fields_net_kept_any",
 ]
 overall = [
   "form_autofill_address_fields_filled",
@@ -30,6 +42,18 @@ overall = [
   "form_autofill_credit_card_fields_net_kept",
   "form_autofill_address_form_submissions",
   "form_autofill_credit_card_form_submissions",
+  "form_autofill_address_fields_filled_capped",
+  "form_autofill_address_fields_modified_capped",
+  "form_autofill_address_fields_net_kept_capped",
+  "form_autofill_credit_card_fields_filled_capped",
+  "form_autofill_credit_card_fields_modified_capped",
+  "form_autofill_credit_card_fields_net_kept_capped",
+  "form_autofill_address_fields_filled_any",
+  "form_autofill_address_fields_modified_any",
+  "form_autofill_address_fields_net_kept_any",
+  "form_autofill_credit_card_fields_filled_any",
+  "form_autofill_credit_card_fields_modified_any",
+  "form_autofill_credit_card_fields_net_kept_any",
 ]
 # Requested for the pre-enrollment week as well, so the statistics below can
 # covariate-adjust on each group's own prior autofill behaviour.
@@ -42,6 +66,12 @@ preenrollment_weekly = [
   "form_autofill_credit_card_fields_net_kept",
   "form_autofill_address_form_submissions",
   "form_autofill_credit_card_form_submissions",
+  "form_autofill_address_fields_filled_capped",
+  "form_autofill_address_fields_modified_capped",
+  "form_autofill_address_fields_net_kept_capped",
+  "form_autofill_credit_card_fields_filled_capped",
+  "form_autofill_credit_card_fields_modified_capped",
+  "form_autofill_credit_card_fields_net_kept_capped",
 ]
 
 
@@ -100,3 +130,41 @@ drop_highest = 0.005
 [metrics.form_autofill_credit_card_form_submissions.statistics.linear_model_mean.covariate_adjustment]
 period = "preenrollment_week"
 [metrics.form_autofill_credit_card_form_submissions.statistics.deciles]
+
+# Robust variants (definitions in definitions/firefox_desktop.toml):
+# - *_capped: per-client count capped at 50 within the window, so the mean is
+#   not dominated by a handful of extreme (likely automated) clients. Not
+#   additionally clipped, since the cap already bounds the tail.
+# - *_any: whether the client had at least one such field, as a binomial;
+#   each client counts once.
+
+[metrics.form_autofill_address_fields_filled_capped.statistics.linear_model_mean]
+[metrics.form_autofill_address_fields_filled_capped.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.form_autofill_address_fields_modified_capped.statistics.linear_model_mean]
+[metrics.form_autofill_address_fields_modified_capped.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.form_autofill_address_fields_net_kept_capped.statistics.linear_model_mean]
+[metrics.form_autofill_address_fields_net_kept_capped.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.form_autofill_credit_card_fields_filled_capped.statistics.linear_model_mean]
+[metrics.form_autofill_credit_card_fields_filled_capped.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.form_autofill_credit_card_fields_modified_capped.statistics.linear_model_mean]
+[metrics.form_autofill_credit_card_fields_modified_capped.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.form_autofill_credit_card_fields_net_kept_capped.statistics.linear_model_mean]
+[metrics.form_autofill_credit_card_fields_net_kept_capped.statistics.linear_model_mean.covariate_adjustment]
+period = "preenrollment_week"
+
+[metrics.form_autofill_address_fields_filled_any.statistics.binomial]
+[metrics.form_autofill_address_fields_modified_any.statistics.binomial]
+[metrics.form_autofill_address_fields_net_kept_any.statistics.binomial]
+[metrics.form_autofill_credit_card_fields_filled_any.statistics.binomial]
+[metrics.form_autofill_credit_card_fields_modified_any.statistics.binomial]
+[metrics.form_autofill_credit_card_fields_net_kept_any.statistics.binomial]
