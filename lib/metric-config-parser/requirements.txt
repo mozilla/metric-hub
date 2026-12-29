@@ -1402,9 +1402,9 @@ types-futures==3.3.8 \
     --hash=sha256:6fe8ccc2c2af7ef2fdd9bf73eab6d617074f09f30ad7d373510b4043d39c42de \
     --hash=sha256:d6e97ec51d56b96debfbf1dea32ebec22c1687f16d2547ea0a34b48db45df205
     # via -r requirements.in
-types-protobuf==7.37.0.20261218 \
-    --hash=sha256:9dcb16e91504a1ba8675e98dcb6ffb1f63e0dc763fd573b662efb215f0d0b2e5 \
-    --hash=sha256:cbf9833990e64b7a1127237ca5cdd64042d2abefcd6907e276ae1c24b0d09834
+types-protobuf==7.37.0.20261223 \
+    --hash=sha256:07d61ccf1e2e2ffcb4ae9b1a1062209b84dc74b0596731470a8cd6595f4f3f4d \
+    --hash=sha256:e4d65ce1f6d5aba47c99c62f8ea3c79b39896e4a61ffd53e650f1bb5174f7e7a
     # via -r requirements.in
 types-pytz==2026.6.0.20261217 \
     --hash=sha256:09ae2f3948cc65f6d521847441df455e4eaaaa3fcb56b7c7e858a53f19c302f1 \
