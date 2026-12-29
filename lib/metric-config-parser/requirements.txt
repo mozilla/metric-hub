@@ -1406,9 +1406,9 @@ types-protobuf==7.37.0.20261218 \
     --hash=sha256:9dcb16e91504a1ba8675e98dcb6ffb1f63e0dc763fd573b662efb215f0d0b2e5 \
     --hash=sha256:cbf9833990e64b7a1127237ca5cdd64042d2abefcd6907e276ae1c24b0d09834
     # via -r requirements.in
-types-pytz==2026.6.0.20261217 \
-    --hash=sha256:09ae2f3948cc65f6d521847441df455e4eaaaa3fcb56b7c7e858a53f19c302f1 \
-    --hash=sha256:42a6e7e34a2a3ba4b2666307dd28ca128caade5a7aedf892365ca43a6dc717ca
+types-pytz==2026.6.0.20261223 \
+    --hash=sha256:2b68afe1108721cd81028940dd5df7899f3a00f8dfd74014abac08248e23c940 \
+    --hash=sha256:63c6ae3eb5231fdad5864c241a62fd7925c9d99fdaf44d95a0a7820efe413425
     # via -r requirements.in
 types-pyyaml==6.0.12.20261217 \
     --hash=sha256:046572601c2bbc19561b8dbc9f9c1fdc3e8c560230f9b36f10c1dcc00e50731d \
