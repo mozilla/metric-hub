@@ -202,8 +202,11 @@ class AnalysisSpec:
             default=getattr(param_1, "default", None)
             or default_value
             or ({} if isinstance(final_value, dict) else None),
-            distinct_by_branch=getattr(param_1, "distinct_by_branch", None)
-            or param_2.distinct_by_branch,
+            distinct_by_branch=(
+                param_1.distinct_by_branch
+                if param_1.distinct_by_branch is not None
+                else param_2.distinct_by_branch
+            ),
         ).validate()
 
     def merge_parameters(self, other: "ParameterSpec") -> None:

@@ -13,14 +13,14 @@ class ParameterDefinition:
     """
     * distinct_by_branch * indicates whether value for the parameter
         needs to be specified for each branch
-        or if the value can be applied across all configuration branches (default: False)
+        or if the value applies to all branches. None inherits the outcome setting.
     """
 
     name: str  # implicit in configuration
     friendly_name: str | None = None
     description: str | None = None
     value: str | dict[str, str] | None = None
-    distinct_by_branch: bool | None = False
+    distinct_by_branch: bool | None = None
     default: str | dict[str, Any] | None = None
 
     def validate(self) -> "ParameterDefinition":
