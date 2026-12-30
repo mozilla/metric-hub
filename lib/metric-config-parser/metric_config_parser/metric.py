@@ -201,6 +201,8 @@ class MetricDefinition:
     # analysis_bases from platform defaults or outcomes; not configurable, these
     # are overridden by experiment-level analysis_bases (see inherit_analysis_bases)
     inherited_analysis_bases: list[AnalysisBasis] | None = attr.ib(default=None, init=False)
+    # keys that were set in the configuration, so that merging can tell them apart from defaults
+    explicit_keys: frozenset[str] = attr.ib(factory=frozenset, init=False, eq=False, repr=False)
 
     def __attrs_post_init__(self) -> None:
         context = f"metric '{self.name}'"
@@ -617,43 +619,53 @@ class MetricDefinition:
         return metrics_with_treatments
 
     def merge(self, other: "MetricDefinition"):
-        """Merge with another metric definition."""
-        for key in attr.fields_dict(type(self)):
-            if key == "keep_nulls":
-                other_keep_nulls = other.keep_nulls
-                setattr(
-                    self, key, other_keep_nulls if other_keep_nulls is not None else self.keep_nulls
-                )
-            else:
-                setattr(self, key, getattr(other, key) or getattr(self, key))
+        """
+        Merge with another metric definition.
+
+        A value in `other` takes precedence if it was set explicitly, even if it is falsy.
+        Defaults in `other` never override values of this definition.
+        """
+        for key, field in attr.fields_dict(type(self)).items():
+            if key == "explicit_keys":
+                continue
+            value = getattr(other, key)
+            default = [] if key == "where" else field.default
+            # definitions that weren't loaded from a configuration have no explicit_keys
+            if key in other.explicit_keys or value != default:
+                setattr(self, key, value)
+        self.explicit_keys |= other.explicit_keys
 
 
 def _passthrough(obj: Any, _type: Any) -> Any:
     return obj
 
 
-converter.register_structure_hook(
+_structure_metric_definition_fields = make_dict_structure_fn(
     MetricDefinition,
-    make_dict_structure_fn(
-        MetricDefinition,
-        converter,
-        aggregation=override(
-            struct_hook=lambda obj, _type: to_enum(Aggregation, obj, "aggregation")
-        ),
-        column=override(struct_hook=lambda obj, _type: parse_column(obj)),
-        where=override(struct_hook=lambda obj, _type: [parse_condition(clause) for clause in obj]),
-        within_days=override(struct_hook=_passthrough),
-        threshold=override(struct_hook=lambda obj, _type: Threshold.from_dict(obj)),
-        scale=override(struct_hook=_passthrough),
-        keep_nulls=override(struct_hook=_passthrough),
-        encoding=override(struct_hook=lambda obj, _type: to_enum(RecencyEncoding, obj, "encoding")),
-        cumulative_window=override(struct_hook=_passthrough),
-        incremental_window=override(struct_hook=_passthrough),
-        repeat_windows=override(struct_hook=_passthrough),
-        winsorize_quantile=override(struct_hook=_passthrough),
-        winsorize_threshold=override(struct_hook=_passthrough),
-    ),
+    converter,
+    aggregation=override(struct_hook=lambda obj, _type: to_enum(Aggregation, obj, "aggregation")),
+    column=override(struct_hook=lambda obj, _type: parse_column(obj)),
+    where=override(struct_hook=lambda obj, _type: [parse_condition(clause) for clause in obj]),
+    within_days=override(struct_hook=_passthrough),
+    threshold=override(struct_hook=lambda obj, _type: Threshold.from_dict(obj)),
+    scale=override(struct_hook=_passthrough),
+    keep_nulls=override(struct_hook=_passthrough),
+    encoding=override(struct_hook=lambda obj, _type: to_enum(RecencyEncoding, obj, "encoding")),
+    cumulative_window=override(struct_hook=_passthrough),
+    incremental_window=override(struct_hook=_passthrough),
+    repeat_windows=override(struct_hook=_passthrough),
+    winsorize_quantile=override(struct_hook=_passthrough),
+    winsorize_threshold=override(struct_hook=_passthrough),
 )
+
+
+def _structure_metric_definition(obj: Any, _type: Any) -> MetricDefinition:
+    definition = _structure_metric_definition_fields(obj, _type)
+    definition.explicit_keys = frozenset(obj)
+    return definition
+
+
+converter.register_structure_hook(MetricDefinition, _structure_metric_definition)
 
 
 MetricsConfigurationType = dict[AnalysisPeriod, list[Summary]]
